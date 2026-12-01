@@ -36,7 +36,7 @@
     "music-metadata": "^11.15.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^7.0.0",
+    "react-router-dom": "^7.18.7",
     "tsx": "^4.23.13",
     "undici": "^8.10.2",
     "wavesurfer.js": "^7.12.12",
