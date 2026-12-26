@@ -76,6 +76,13 @@ function Row({ job, onCancel }: { job: Job; onCancel: (jobId: string) => void })
             {job.error}
           </p>
         ) : null}
+        {job.decodedPercent !== undefined && (
+          <div className="mt-2 text-sm text-ink-muted">
+            {job.decodedPercent === 100 ? 'Rendering WAV' : `Generating audio · ${job.decodedPercent}%`}
+            <progress aria-label="Music generation" className="block h-1 w-full accent-accent"
+              max={100} value={job.decodedPercent} />
+          </div>
+        )}
         {job.state === 'running' ? (
           <p className="mt-1 text-sm text-ink-faint">A running generation cannot be interrupted.</p>
         ) : null}

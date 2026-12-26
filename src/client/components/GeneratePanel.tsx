@@ -470,6 +470,12 @@ export function GeneratePanel({
         </label>
       </div>
 
+      {chosenModel === 'rust-musicgen-small' && (
+        <p className="text-sm text-ink-muted">
+          MusicGen runs locally and creates a 1–30 second instrumental clip.
+          Its weights are licensed for noncommercial use only. CPU generation can take several minutes.
+        </p>
+      )}
       <p className="-mt-2 text-xs text-ink-faint">
         {describeEstimate(chosenModel ? estimateSeconds(jobs, task.id, chosenModel) : undefined)}
       </p>

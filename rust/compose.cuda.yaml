@@ -1,0 +1,16 @@
+# Overlay for compose.yaml. The container sees only the selected GPU.
+services:
+  studio:
+    build:
+      dockerfile: rust/Dockerfile.cuda
+      args:
+        CUDA_COMPUTE_CAP: "${CUDA_COMPUTE_CAP:?Set CUDA_COMPUTE_CAP to your GPU compute capability without the decimal point}"
+    environment:
+      MISO_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${MISO_GPU_INDEX:-0}"]
+              capabilities: [gpu]

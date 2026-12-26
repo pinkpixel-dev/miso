@@ -11,6 +11,10 @@ const ENABLE_MANAGEMENT_COMMAND = `docker run -d --name miso-audiocpp --runtime=
   -p 8080:8080 ghcr.io/0xshug0/audio.cpp:full-cuda13 \\
   server --ui --ui-management --host 0.0.0.0 --port 8080 --backend cuda`;
 
+function isLocal(id: string) {
+  return id === 'rust-mel-roformer' || id === 'rust-musicgen-small';
+}
+
 /**
  * The model catalog.
  *
@@ -77,7 +81,7 @@ export function Models() {
   }
 
   const unavailable = catalog.live === 'unavailable';
-  const local = catalog.families.some((family) => family.id === 'rust-mel-roformer');
+  const local = catalog.families.some((family) => isLocal(family.id));
   const managementOff = catalog.unavailableReason === 'management_disabled';
 
   return (
@@ -88,8 +92,15 @@ export function Models() {
           <p className="mt-1 text-sm text-ink-muted">
             Remote models use audio.cpp at{' '}
             <span className="font-mono text-xs">{catalog.backendUrl}</span>.
-            {local && ' The Rust model runs locally and can be managed independently.'}
+            {local && ' Rust models run locally and can be managed independently.'}
           </p>
+          {catalog.localDevice && (
+            <p className="mt-1 text-sm text-ink-muted">
+              Local inference is configured for {catalog.localDevice.toUpperCase()}.
+              {catalog.localDevice.startsWith('cuda') && !catalog.cudaCompiled &&
+                ' This build lacks CUDA support. Use the CUDA image or select CPU.'}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -154,7 +165,7 @@ export function Models() {
           <ModelCard
             key={family.id}
             family={family}
-            disabled={unavailable && family.id !== 'rust-mel-roformer'}
+            disabled={unavailable && !isLocal(family.id)}
             onInstall={(id) => void act(() => api.installPackage(id))}
             onStop={(id) => void act(() => api.stopInstall(id))}
             onRemove={(id) => void act(() => api.removePackage(id))}

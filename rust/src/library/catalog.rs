@@ -15,6 +15,7 @@ pub async fn tasks() -> ResultJson {
             .ok_or_else(missing)?
             .push(json!(id));
     }
+    tasks.push(serde_json::from_str(jobs::musicgen::SPEC).map_err(internal)?);
     Ok(Json(Value::Array(tasks)))
 }
 
@@ -63,10 +64,13 @@ async fn status(s: &AppState) -> Result<(String, Status), Error> {
 }
 pub async fn catalog(State(s): State<AppState>) -> ResultJson {
     let (url, live) = status(&s).await?;
+    let generator = jobs::musicgen::family(&s).await;
     let local = jobs::roformer::install::family(&s).await;
     run(s,move|db|{
         let mut result:Value=serde_json::from_str(include_str!("../../registry/catalog.json")).map_err(internal)?;
         result["backendUrl"]=json!(url);
+        result["localDevice"]=json!(std::env::var("MISO_DEVICE").unwrap_or_else(|_|"cpu".to_string()));
+        result["cudaCompiled"]=json!(cfg!(feature="cuda"));
         result["live"]=match &live{
             Status::Ready(_)=>json!("ready"),
             Status::Scanning=>json!("scanning"),
@@ -96,6 +100,7 @@ pub async fn catalog(State(s): State<AppState>) -> ResultJson {
             }
         }
         result["families"].as_array_mut().ok_or_else(missing)?.insert(0,local);
+        result["families"].as_array_mut().ok_or_else(missing)?.insert(1,generator);
         Ok(Json(result))
     }).await
 }
@@ -114,11 +119,9 @@ pub async fn usage(State(s): State<AppState>) -> ResultJson {
         Status::Scanning => json!({"kind":"scanning"}),
         Status::Unavailable(..) => json!({"kind":"unavailable"}),
     };
-    let local_bytes = jobs::roformer::install::path(&s)
-        .metadata()
-        .ok()
-        .filter(|m| m.is_file())
-        .map_or(0, |m| m.len());
+    let local_bytes = jobs::roformer::install::PACKAGE
+        .disk_bytes(&s)
+        .saturating_add(jobs::musicgen::PACKAGE.disk_bytes(&s));
     let projects = list(State(s)).await?.0;
     let total: u64 = projects
         .as_array()

@@ -57,10 +57,23 @@ async fn execute(s: &AppState, job: &Value) -> Result<(), Error> {
     let model = text(job, "modelId")?;
     let task = registry::task(&text(job, "taskId")?, &model)?;
     let params = task.validate(&job["params"])?;
+    if model == musicgen::ID {
+        let root = storage::root(s);
+        let dir = musicgen::PACKAGE.dir(s);
+        let queue = s.queue.clone();
+        queue
+            .decoded_percent
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        let job = job.clone();
+        return run(s.clone(), move |db| {
+            musicgen::generate(db, &root, &dir, &job, &params, &queue.decoded_percent)
+        })
+        .await;
+    }
     if model == roformer::ID {
         let job = job.clone();
         let root = storage::root(s);
-        let weights = roformer::install::path(s);
+        let weights = roformer::install::PACKAGE.dir(s).join("model.safetensors");
         return run(s.clone(), move |db| {
             roformer::separate(db, &root, &weights, &job)
         })

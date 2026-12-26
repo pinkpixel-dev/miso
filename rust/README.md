@@ -1,6 +1,6 @@
 # Miso Rust preview
 
-The Rust service runs the existing React interface and local audio library without a Node server, GPU, or audio.cpp process. Single-melody WAV transcription and two-stem separation run in Rust. Other models use an existing audio.cpp server. The original Compose deployment is unchanged.
+The Rust service runs the existing React interface and local audio library without a Node server, GPU, or audio.cpp process. Text-to-music generation, single-melody WAV transcription and two-stem separation run in Rust. Other models use an existing audio.cpp server. The original Compose deployment is unchanged.
 
 ## Start an isolated library
 
@@ -11,6 +11,32 @@ docker compose -f rust/compose.yaml up --build -d
 ```
 
 Open [the Rust preview](http://127.0.0.1:5172). Create a project, import a WAV, play it from Library, then choose **Export as WAV** to save the original bytes. An offline audio.cpp banner is expected. The preview stores files in its own named volume. Stop it with `docker compose -f rust/compose.yaml down`. The volume stays in place.
+
+## Generate music locally
+
+1. Open **Models** and choose **Install** under **MusicGen Small · Rust**. The installer fetches the tokenizer and checkpoint from Hugging Face, about 2.37 GB in total. Meta publishes [these weights](https://huggingface.co/facebook/musicgen-small) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Use them only for noncommercial purposes. The repository does not bundle the weights.
+2. Open **Create** in a project. Select **MusicGen Small · Rust (local)**. Use the guided fields or choose **Custom** and describe an original instrumental in English. Try “warm electric piano, brushed drums, relaxed bass, sparse instrumental”.
+3. Start with one second on CPU. Choose **Generate** and follow progress in the queue. The finished 32 kHz mono WAV appears in your library. Prompt and audio stay on the Rust service. After installation you can run this model offline.
+
+The local task is `generate.musicgen` with model ID `rust-musicgen-small`. It accepts 1–30 whole seconds (default 5), up to 1,000 characters and 256 tokenizer tokens. It does not sing supplied lyrics or extend a recording. Guidance, temperature, top K and seed are under **Advanced options**. A blank seed gets a random value stored with the job. Reusing a seed is most reproducible on the same build and device. CPU and GPU arithmetic can yield different tokens.
+
+Use a release build and allow several GB of free RAM. The worker verifies a 2.36 GB file before loading the decoder weights. Each second requires 50 audio frames. Even a one-second clip took roughly 20–27 seconds in five-thread CPU tests here. Progress measures decoder steps. Rendering and saving the WAV follow the final step. Only queued jobs can be cancelled.
+
+### Offline MusicGen installation
+
+Copy both files from [the pinned checkpoint revision](https://huggingface.co/facebook/musicgen-small/tree/4c8334b02c6ec4e8664a91979669a501ec497792) into `$MISO_DATA_DIR/models/musicgen-small/`. The data root is `/data` inside Compose. Checksums are verified before loading. Use **Remove** to clear an incomplete install before retrying.
+
+| File | SHA-256 |
+| --- | --- |
+| `model.safetensors` | `1bdc99d43eb6c775967df24b65b0a9f847c0907e95664698d93b5a1c35f5090d` |
+| `tokenizer.json` | `5f0ed8ab5b8cfa9812bb73752f1d80c292e52bcf5a87a144dc9ab2d251056cbb` |
+
+Run the optional numerical test against your copy. It checks the T5 encoder, cached generation against full causal attention, and EnCodec across a rendering boundary with synthetic inputs. Normal CI does not download any weights.
+
+```sh
+MISO_MUSICGEN_CHECKPOINT=/absolute/path/to/model.safetensors \
+  cargo test --release --locked --manifest-path rust/Cargo.toml musicgen_checkpoint_matches_reference -- --ignored
+```
 
 ## Try offline transcription
 
@@ -41,16 +67,27 @@ MISO_ROFORMER_CHECKPOINT=/absolute/path/to/model.safetensors \
   cargo test --release --locked --manifest-path rust/Cargo.toml roformer_checkpoint_matches_reference -- --ignored
 ```
 
-### Experimental CUDA build
+## NVIDIA acceleration
 
-The supplied Compose image uses CPU. With an NVIDIA GPU, drivers and CUDA build tools including `nvcc`, build the client as below and run
+CPU is the default. CUDA accelerates the MusicGen text encoder, autoregressive decoder and EnCodec waveform decoder, plus the RoFormer transformer. Tokenization, token sampling, WAV I/O and RoFormer FFTs stay on CPU. The worker uses a single device per job. A requested CUDA device must initialize successfully.
+
+For Docker, install NVIDIA drivers compatible with CUDA 13 and the NVIDIA Container Toolkit. Check the index and compute capability of the GPU you intend to use. Set the build argument to its compute capability without the decimal point. For example, use 86 for 8.6. The following command selects the first card and reuses the normal Rust preview volume.
 
 ```sh
-MISO_DEVICE=cuda MISO_DATA_DIR=./.tmp/rust-preview MISO_PORT=5172 \
+nvidia-smi --query-gpu=index,name,compute_cap --format=csv
+CUDA_COMPUTE_CAP=86 MISO_GPU_INDEX=0 docker compose -f rust/compose.yaml -f rust/compose.cuda.yaml up --build -d
+```
+
+To select a second GPU set `MISO_GPU_INDEX=1` and use that card’s compute capability. The overlay exposes only that GPU to the container, where it becomes device 0. The **Models** page shows the configured device. To return to CPU, run the regular Compose command with `--build --force-recreate`.
+
+For a native build with the CUDA toolkit, including `nvcc`, build the client as below and run from the repository root
+
+```sh
+MISO_DEVICE=cuda:0 MISO_DATA_DIR=./.tmp/rust-preview MISO_PORT=5172 \
   cargo run --locked --release --manifest-path rust/Cargo.toml --features cuda
 ```
 
-This selects device 0 for the transformer. WAV processing and FFTs stay on CPU. A requested CUDA device must initialize successfully. CUDA has not been tested on hardware.
+Select a different visible GPU with `MISO_DEVICE=cuda:1` or use `MISO_DEVICE=cpu`. To run either numerical checkpoint test on GPU, set `MISO_DEVICE=cuda` and add `--features cuda` before the test name. A Linux CUDA 13 build was compiled and linked for compute capability 8.6. Execution on a physical GPU and the CUDA container remain unverified.
 
 ## Optional model backend
 
@@ -87,7 +124,7 @@ The binary reads `MISO_HOST` (default `127.0.0.1`), `MISO_PORT` (5171), `MISO_DA
 
 Use a **copy** of a stopped Miso instance's complete data directory to try existing projects. Never share a live directory between processes. Startup applies migrations, creates Rust-specific tables for job destinations and pending file removals, retries committed removals and sweeps abandoned UUID upload files. A crash between final file publication and SQL commit can leave an unreferenced file. Startup deliberately leaves unrecognized files alone.
 
-AI generation, other separation models, voice conversion and MuScriptor still depend on audio.cpp. Lyrics assistance is pending. Remote inference accepts up to 512 MiB per response, including base64 overhead. The remote integration has been exercised with a simulated server and recorded fixtures. Local RoFormer inference has been tested on CPU with the actual checkpoint and synthetic signals.
+ACE-Step, MiniMax, HeartMuLa, YuE, Stable Audio, other separation models, voice conversion and MuScriptor still depend on audio.cpp. Lyrics assistance is pending. Remote inference accepts up to 512 MiB per response, including base64 overhead. The remote integration has been exercised with a simulated server and recorded fixtures. Local MusicGen and RoFormer inference have been tested on CPU with the actual checkpoints.
 
 ## Development checks
 

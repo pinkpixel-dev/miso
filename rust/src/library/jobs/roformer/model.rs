@@ -24,14 +24,7 @@ fn rotary(seq: usize, device: &Device) -> Result<(Tensor, Tensor)> {
 
 impl Model {
     pub fn load(bytes: &[u8]) -> Result<Self> {
-        let device = match std::env::var("MISO_DEVICE").as_deref().unwrap_or("cpu") {
-            "cpu" => Device::Cpu,
-            #[cfg(feature = "cuda")]
-            "cuda" => Device::new_cuda(0)?,
-            #[cfg(not(feature = "cuda"))]
-            "cuda" => candle_core::bail!("Rebuild with --features cuda for MISO_DEVICE=cuda"),
-            _ => candle_core::bail!("MISO_DEVICE must be cpu or cuda"),
-        };
+        let device = super::local::device()?;
         Ok(Self {
             weights: candle_core::safetensors::load_buffer(bytes, &device)?,
             device,

@@ -101,7 +101,7 @@ export const EMPTY_STUDIO: StudioState = {
 };
 
 /** The families the builder knows how to write a prompt for. */
-const GUIDED_FAMILIES = new Set(['ace_step', 'minimax_music3', 'heartmula', 'stable_audio', 'yue2']);
+const GUIDED_FAMILIES = new Set(['ace_step', 'minimax_music3', 'heartmula', 'stable_audio', 'musicgen', 'yue2']);
 
 /** Whether this model family has compilation rules, and so a guided mode. */
 export function supportsGuided(family: string): boolean {
@@ -166,6 +166,7 @@ export function compile(
         prompt: heartmulaSummary(style, mood),
         params: { tags: heartmulaTags(style, mood, voice, mode) },
       };
+    case 'musicgen':
     case 'stable_audio':
       return { prompt: stableAudioSentence(style, mood), params: {} };
     case 'yue2':

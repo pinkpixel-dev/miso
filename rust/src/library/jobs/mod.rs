@@ -5,6 +5,8 @@ use tokio::sync::{Mutex, Notify};
 
 pub mod backend;
 pub mod installs;
+mod local;
+pub(super) mod musicgen;
 mod native;
 mod registry;
 pub(super) const LOCAL_MIDI: &str = "rust-yin";
@@ -16,11 +18,14 @@ mod worker;
 #[derive(Default)]
 pub(crate) struct Queue {
     wake: Notify,
+    // One inference job at a time. Polling this avoids a database write
+    // for every audio token of a long generation.
+    pub(super) decoded_percent: std::sync::atomic::AtomicU8,
     // Serialize GPU work with unload and package deletion, including while the
     // job is still staging. Model downloads have a separate lock.
     gpu: Mutex<()>,
     installs: Mutex<()>,
-    local_download: Mutex<roformer::install::Download>,
+    local_download: Mutex<std::collections::HashMap<&'static str, local::Download>>,
 }
 
 fn bad(message: &str) -> Error {

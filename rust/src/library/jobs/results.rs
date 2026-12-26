@@ -9,7 +9,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-fn label(job: &Value, t: &registry::Task, source: Option<&Value>) -> String {
+pub(super) fn label(job: &Value, t: &registry::Task, source: Option<&Value>) -> String {
     if let Some(title) = job["title"]
         .as_str()
         .map(str::trim)

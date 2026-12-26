@@ -86,7 +86,19 @@ fn select(db: &Connection, p: &str, id: Option<&str>) -> Result<Vec<Value>, Erro
 }
 
 pub async fn list(State(s): State<AppState>, Path(p): Path<String>) -> ResultJson {
-    run(s, move |db| jobs(db, &p)).await
+    let queue = s.queue.clone();
+    run(s, move |db| {
+        let mut rows = select(db, &p, None)?;
+        for row in &mut rows {
+            if row["state"] == "running" && row["modelId"] == jobs::musicgen::ID {
+                row["decodedPercent"] = json!(queue
+                    .decoded_percent
+                    .load(std::sync::atomic::Ordering::Relaxed));
+            }
+        }
+        Ok(Json(Value::Array(rows)))
+    })
+    .await
 }
 pub async fn dismiss(State(s): State<AppState>, Path(p): Path<String>) -> ResultJson {
     run(s,move|db|{

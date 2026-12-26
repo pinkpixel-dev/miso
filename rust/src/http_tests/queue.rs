@@ -483,3 +483,76 @@ async fn local_roformer_catalog_and_failure_do_not_require_a_backend() {
         0
     );
 }
+
+#[tokio::test]
+async fn local_musicgen_validates_and_keeps_its_seed_offline() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let id = "rust-musicgen-small";
+    let task = "generate.musicgen";
+    let tasks = f.api("GET", "tasks", Value::Null, 200).await;
+    let spec = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == task)
+        .unwrap();
+    assert_eq!(spec["packageIds"], json!([id]));
+    let dir = f.dir.path().join("models/musicgen-small");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("tokenizer.json"), "invalid").unwrap();
+    let catalog = f.api("GET", "catalog", Value::Null, 200).await;
+    let pkg = &catalog["families"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == id)
+        .unwrap()["packages"][0];
+    assert_eq!(pkg["installed"], false);
+    assert_eq!(pkg["partial"], true);
+    let body = |p: Value| json!({"taskId":task,"modelId":id,"params":p});
+    for invalid in [
+        json!({"prompt":" "}),
+        json!({"prompt":"test","durationSeconds":0}),
+        json!({"prompt":"test","durationSeconds":31}),
+        json!({"prompt":"test","topK":1.5}),
+        json!({"prompt":"test","temperature":0}),
+        json!({"prompt":"test","seed":-1}),
+    ] {
+        f.api("POST", &path, body(invalid), 400).await;
+    }
+    f.api(
+        "POST",
+        &path,
+        json!({"taskId":task,"modelId":MODEL,"params":{"prompt":"test"}}),
+        400,
+    )
+    .await;
+    f.api(
+        "POST",
+        &path,
+        json!({"taskId":"generate.text2music","modelId":id,"params":{"prompt":"test"}}),
+        400,
+    )
+    .await;
+    let job = f
+        .api("POST", &path, body(json!({"prompt":"test"})), 201)
+        .await;
+    assert!(job["params"]["seed"].as_u64().is_some());
+    assert_eq!(job["params"]["durationSeconds"], 5);
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let result = done(&f, &p, &job["id"]).await;
+    assert_eq!(result["params"], job["params"]);
+    assert_eq!(result["attempts"], 0);
+    assert!(result["error"].as_str().unwrap().contains("checksum"));
+    assert_eq!(result["outputAssetIds"], json!([]));
+    f.api(
+        "DELETE",
+        &format!("catalog/packages/{id}"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(!dir.join("tokenizer.json").exists());
+}

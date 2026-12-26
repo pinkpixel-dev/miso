@@ -146,6 +146,8 @@ export interface CatalogPackage {
    * says the state is unknown, rather than claiming the package is absent.
    */
   installed: boolean;
+  /** A local checkpoint is missing one or more required files. */
+  partial?: boolean;
   /** Present only while Miso has a record of installing this package. */
   install?: InstallProgress;
 }
@@ -258,6 +260,8 @@ export interface CleanPartialsResult {
 }
 
 export interface Catalog {
+  localDevice?: string;
+  cudaCompiled?: boolean;
   families: CatalogFamily[];
   live: 'ready' | 'scanning' | 'unavailable';
   unavailableReason?: 'management_disabled' | 'unreachable' | 'error';
@@ -429,6 +433,8 @@ export type VocalMode = 'female' | 'male' | 'duet' | 'instrumental';
 
 /** One queued or finished piece of work. */
 export interface Job {
+  /** Local MusicGen token generation progress. Audio rendering follows. */
+  decodedPercent?: number;
   id: string;
   projectId: string;
   /** Registry task id, for example generate.text2music. */
