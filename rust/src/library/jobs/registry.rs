@@ -1,0 +1,208 @@
+use super::*;
+use serde::Deserialize;
+use std::sync::LazyLock;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Task {
+    pub id: String,
+    pub label: String,
+    pub package_ids: Vec<String>,
+    pub input_roles: Vec<String>,
+    #[serde(default)]
+    pub optional_input_roles: Vec<String>,
+    fields: Vec<Value>,
+}
+
+static TASKS: LazyLock<Vec<Task>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../registry/tasks.json"))
+        .expect("embedded task definitions")
+});
+pub(super) static PACKAGES: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../registry/packages.json"))
+        .expect("embedded package definitions")
+});
+
+pub(super) fn task(id: &str, model: &str) -> Result<&'static Task, Error> {
+    let t = TASKS
+        .iter()
+        .find(|t| t.id == id)
+        .ok_or_else(|| bad("Unknown task"))?;
+    if model == LOCAL_MIDI && id == "analyze.midi" {
+        return Ok(t);
+    }
+    if !t.package_ids.iter().any(|s| s == model) || PACKAGES.get(model).is_none() {
+        return Err(bad("That model package cannot run this task"));
+    }
+    Ok(t)
+}
+
+impl Task {
+    pub fn validate(&self, raw: &Value) -> Result<Value, Error> {
+        if !raw.is_object() && !raw.is_null() {
+            return Err(bad("Parameters must be an object"));
+        }
+        let mut out = json!({});
+        for field in &self.fields {
+            let key = field["name"].as_str().unwrap();
+            let given = &raw[key];
+            if given.is_null() || given == "" {
+                if field["required"] == true {
+                    return Err(bad(&format!("{key} is required")));
+                }
+                if let Some(v) = field.get("default") {
+                    out[key] = v.clone()
+                }
+                continue;
+            }
+            if field["kind"] == "number" {
+                let number = given
+                    .as_f64()
+                    .or_else(|| given.as_str()?.trim().parse().ok())
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| bad(&format!("{key} must be a number")))?;
+                if field["min"].as_f64().is_some_and(|v| number < v)
+                    || field["max"].as_f64().is_some_and(|v| number > v)
+                {
+                    return Err(bad(&format!("{key} is outside the supported range")));
+                }
+                out[key] = if number.fract() == 0. && number.abs() < 9_007_199_254_740_992. {
+                    json!(number as i64)
+                } else {
+                    json!(number)
+                };
+            } else {
+                if !given.is_string() {
+                    return Err(bad(&format!("{key} must be text")));
+                }
+                if field["values"]
+                    .as_array()
+                    .is_some_and(|choices| !choices.iter().any(|v| v["value"] == *given))
+                {
+                    return Err(bad(&format!("Invalid choice for {key}")));
+                }
+                out[key] = given.clone();
+            }
+        }
+        if self.id == "remix.repaint" && out["regionStart"].as_f64() >= out["regionEnd"].as_f64() {
+            return Err(bad("The region has to end after it starts"));
+        }
+        if out["cot"] == "off" && out["abc"].as_str().is_some_and(|s| !s.trim().is_empty()) {
+            return Err(bad("Enable score planning or clear the score"));
+        }
+        Ok(out)
+    }
+
+    pub fn server_task(&self, staged: &Value) -> &'static str {
+        match self.id.as_str() {
+            "analyze.midi" => "midi",
+            "stems.separate" => "sep",
+            "voice.rvc" => "vc",
+            "generate.sing" if staged["prosodyRef"].is_null() => "tts",
+            "voice.vevo2" | "generate.sing" => "svc",
+            _ => "gen",
+        }
+    }
+
+    // Only validated fields reach the wire. The backend uses nested options
+    // for YuE2 and RVC and top-level fields for the other model families.
+    pub fn request(&self, params: &Value, staged: &Value) -> Value {
+        let mut body = json!({});
+        let id = self.id.as_str();
+        for (role, key) in [
+            ("source", "audio"),
+            ("voiceRef", "voice_ref"),
+            ("prosodyRef", "prosody_ref"),
+        ] {
+            if let Some(v) = staged.get(role) {
+                body[key] = v.clone()
+            }
+        }
+        let route = match id {
+            "generate.text2music" => "text2music",
+            "remix.repaint" => "repaint",
+            "remix.cover" => "cover",
+            "remix.covernofsq" => "cover-nofsq",
+            "voice.vevo2" => "style_preserved_svc",
+            "generate.sing" if staged["prosodyRef"].is_null() => "text_to_singing",
+            "generate.sing" => "humming_to_singing",
+            _ => "",
+        };
+        if !route.is_empty() {
+            body["task_route"] = json!(route)
+        }
+        if id.starts_with("remix.") {
+            body["text"] = json!("")
+        }
+        if matches!(id, "generate.yue2" | "voice.rvc") {
+            body["options"] = json!({})
+        }
+        for (name, v) in params.as_object().unwrap() {
+            let key = match name.as_str() {
+                "prompt" if id == "generate.yue2" => "style",
+                "prompt" => "text",
+                "lyrics" if id == "generate.sing" => "target_text",
+                "durationSeconds" => "duration_seconds",
+                "guidanceScale" => "guidance_scale",
+                "arGuidanceScale" => "ar_guidance_scale",
+                "topK" => "top_k",
+                "steps" => "num_inference_steps",
+                "negativePrompt" => "negative_prompt",
+                "regionStart" => "repaint_start",
+                "regionEnd" => "repaint_end",
+                "strength" => "repaint_strength",
+                "maxTokens" if id == "generate.yue2" => "semantic_max_tokens",
+                "maxTokens" => "max_tokens",
+                "voiceId" => "voice_id",
+                "semitoneShift" if id == "voice.vevo2" => {
+                    if v.as_f64() == Some(0.) {
+                        continue;
+                    }
+                    "source_shift_steps"
+                }
+                "semitoneShift" => "semitone_shift",
+                "retrievalBlend" => "retrieval_blend",
+                "pitchFilterRadius" => "pitch_filter_radius",
+                other => other,
+            };
+            if key == "abc" {
+                if let Some(abc) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    body["options"]["abc"] = json!(abc)
+                }
+            } else if id == "voice.rvc"
+                || (id == "generate.yue2" && !matches!(key, "lyrics" | "seed"))
+            {
+                body["options"][key] = v.clone();
+            } else {
+                body[key] = v.clone();
+            }
+        }
+        body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn matches_typescript_builders() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../registry/cases.json")).unwrap();
+        assert_eq!(cases.len(), TASKS.len() * 2);
+        for case in cases {
+            let task = TASKS.iter().find(|t| case["id"] == t.id).unwrap();
+            for model in &task.package_ids {
+                assert!(PACKAGES[model]["directory"].is_string())
+            }
+            let params = task.validate(&case["input"]).unwrap();
+            assert_eq!(case["params"], params, "{}", task.id);
+            assert_eq!(case["task"], task.server_task(&case["staged"]));
+            assert_eq!(
+                case["request"],
+                task.request(&params, &case["staged"]),
+                "{}",
+                task.id
+            );
+        }
+    }
+}

@@ -15,21 +15,24 @@ use uuid::Uuid;
 struct Fixture {
     dir: tempfile::TempDir,
     app: Router,
+    state: AppState,
 }
 impl Fixture {
     fn new() -> Self {
+        Self::backend("http://localhost:1".into())
+    }
+    fn backend(backend_url: String) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("miso.sqlite");
         initialize_database(&database).unwrap();
-        let app = router(
-            AppState {
-                database: Arc::new(database),
-                backend_url: "http://localhost:1".into(),
-                client: reqwest::Client::new(),
-            },
-            dir.path().join("client"),
-        );
-        Self { dir, app }
+        let state = AppState {
+            database: Arc::new(database),
+            backend_url,
+            queue: Default::default(),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+        };
+        let app = router(state.clone(), dir.path().join("client"));
+        Self { dir, app, state }
     }
     fn db(&self) -> Connection {
         Connection::open(self.dir.path().join("miso.sqlite")).unwrap()
@@ -502,3 +505,5 @@ async fn saved_entries_are_replaced_by_name_and_kind() {
     assert_eq!(left[0]["kind"], "lyrics");
     f.api("GET", "saved?kind=other", Value::Null, 400).await;
 }
+
+mod queue;

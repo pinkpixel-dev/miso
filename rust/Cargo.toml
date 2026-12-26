@@ -14,7 +14,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 tower-http = { version = "0.6", features = ["fs", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 
 uuid = { version = "1", features = ["v4"] }
 
@@ -27,3 +27,4 @@ hound = "3.5"
 tempfile = "3"
 zip = { version = "4", default-features = false }
 tokio-util = { version = "0.7", features = ["io-util"] }
+base64 = "0.22"

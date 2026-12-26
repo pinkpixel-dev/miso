@@ -1,11 +1,18 @@
 use super::*;
 use std::collections::HashMap;
 
-pub async fn tasks() -> impl axum::response::IntoResponse {
-    (
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        include_str!("../../registry/tasks.json"),
-    )
+pub async fn tasks() -> ResultJson {
+    let mut tasks: Vec<Value> =
+        serde_json::from_str(include_str!("../../registry/tasks.json")).map_err(internal)?;
+    for task in &mut tasks {
+        if task["id"] == "analyze.midi" {
+            task["packageIds"]
+                .as_array_mut()
+                .ok_or_else(missing)?
+                .push(json!(jobs::LOCAL_MIDI));
+        }
+    }
+    Ok(Json(Value::Array(tasks)))
 }
 
 enum Status {

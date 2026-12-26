@@ -23,6 +23,7 @@ struct AppState {
     database: Arc<PathBuf>,
     backend_url: String,
     client: reqwest::Client,
+    queue: Arc<library::jobs::Queue>,
 }
 
 #[derive(Serialize)]
@@ -104,6 +105,7 @@ fn initialize_database(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", "ON")?;
     migrations::migrate(&mut db)?;
+    library::jobs::initialize(&db)?;
     library::storage::recover(&db, &path.with_file_name("projects"))
         .map_err(|e| format!("Storage recovery failed: {}", e.1 .0))?;
     Ok(())
@@ -123,26 +125,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         database: Arc::new(database),
         backend_url: env::var("MISO_BACKEND_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
+        queue: Default::default(),
         client: reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(4))
             .build()?,
     };
     let assets =
         PathBuf::from(env::var("MISO_CLIENT_DIR").unwrap_or_else(|_| "./dist/client".into()));
-    let app = router(state, assets);
+
     let host = env::var("MISO_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port: u16 = env::var("MISO_PORT")
         .unwrap_or_else(|_| "5171".into())
         .parse()?;
     let listener = tokio::net::TcpListener::bind(format!("{host}:{port}")).await?;
-    tracing::info!("Rust Miso foundation listening at http://{host}:{port}");
+    library::jobs::start(state.clone())
+        .await
+        .map_err(|e| format!("Queue startup failed: {}", e.1 .0))?;
+    let app = router(state, assets);
+    tracing::info!("Rust Miso listening at http://{host}:{port}");
     axum::serve(listener, app).await?;
     Ok(())
 }
 
 fn router(state: AppState, assets: PathBuf) -> Router {
     use axum::routing::post;
-    use library::{catalog, export, history, media, mix, saved, storage};
+    use library::{catalog, export, history, jobs, media, mix, saved, storage};
     Router::new()
         .route("/api/health", get(health))
         .route("/api/projects", get(library::list).post(library::create))
@@ -152,7 +160,28 @@ fn router(state: AppState, assets: PathBuf) -> Router {
         .route("/api/tasks", get(catalog::tasks))
         .route("/api/catalog", get(catalog::catalog))
         .route("/api/storage", get(catalog::usage))
-        .route("/api/projects/{id}/jobs", get(history::list))
+        .route(
+            "/api/projects/{id}/jobs",
+            get(history::list).post(jobs::submit),
+        )
+        .route(
+            "/api/projects/{id}/jobs/{job_id}",
+            axum::routing::delete(jobs::cancel),
+        )
+        .route("/api/backend/unload", post(jobs::backend::unload))
+        .route(
+            "/api/catalog/packages/{id}/install",
+            post(jobs::installs::install),
+        )
+        .route(
+            "/api/catalog/packages/{id}/install/stop",
+            post(jobs::installs::stop),
+        )
+        .route(
+            "/api/catalog/packages/{id}",
+            axum::routing::delete(jobs::installs::remove),
+        )
+        .route("/api/catalog/partials/clean", post(jobs::installs::clean))
         .route("/api/projects/{id}/jobs/dismiss", post(history::dismiss))
         .route("/api/projects/{id}/jobs/{job_id}/mix", post(mix::mix))
         .route(

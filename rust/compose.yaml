@@ -4,6 +4,8 @@ services:
     build:
       context: ..
       dockerfile: rust/Dockerfile
+    environment:
+      MISO_BACKEND_URL: ${MISO_BACKEND_URL:-http://127.0.0.1:8080}
     ports:
       - "127.0.0.1:5172:5171"
     volumes:

@@ -1,4 +1,4 @@
-> **Rust preview** · [Run the local audio library](rust/README.md) on port 5172 with `docker compose -f rust/compose.yaml up --build -d`. It runs without audio.cpp. The instructions below describe the original studio, which still handles AI generation.
+> **Rust preview** · [Run the Rust studio](rust/README.md) on port 5172 with `docker compose -f rust/compose.yaml up --build -d`. Audio management, mixing and single-melody WAV transcription run locally. AI jobs still need an audio.cpp server. The instructions below describe the original deployment.
 
 <p align="center">
   <img src="logo.png" alt="Miso logo" width="300">

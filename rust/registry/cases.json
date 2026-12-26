@@ -1,0 +1,696 @@
+[
+  {
+    "id": "generate.text2music",
+    "input": {
+      "prompt": "test"
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "durationSeconds": 180,
+      "steps": 8,
+      "guidanceScale": 1
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "text2music",
+      "text": "test",
+      "duration_seconds": 180,
+      "num_inference_steps": 8,
+      "guidance_scale": 1
+    }
+  },
+  {
+    "id": "generate.text2music",
+    "input": {
+      "prompt": "test",
+      "lyrics": "test",
+      "durationSeconds": 5,
+      "bpm": 40,
+      "keyscale": "test",
+      "negativePrompt": "test",
+      "steps": 1,
+      "guidanceScale": 0,
+      "seed": 0
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "lyrics": "test",
+      "durationSeconds": 5,
+      "bpm": 40,
+      "keyscale": "test",
+      "negativePrompt": "test",
+      "steps": 1,
+      "guidanceScale": 0,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "text2music",
+      "text": "test",
+      "lyrics": "test",
+      "duration_seconds": 5,
+      "num_inference_steps": 1,
+      "guidance_scale": 0,
+      "seed": 0,
+      "bpm": 40,
+      "keyscale": "test",
+      "negative_prompt": "test"
+    }
+  },
+  {
+    "id": "generate.minimax",
+    "input": {
+      "prompt": "test"
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "durationSeconds": 120,
+      "steps": 30,
+      "guidanceScale": 1.7,
+      "arGuidanceScale": 1.5
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "duration_seconds": 120,
+      "num_inference_steps": 30,
+      "guidance_scale": 1.7,
+      "ar_guidance_scale": 1.5
+    }
+  },
+  {
+    "id": "generate.minimax",
+    "input": {
+      "prompt": "test",
+      "lyrics": "test",
+      "durationSeconds": 5,
+      "steps": 1,
+      "guidanceScale": 0,
+      "arGuidanceScale": 0,
+      "topK": 1,
+      "seed": 0
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "lyrics": "test",
+      "durationSeconds": 5,
+      "steps": 1,
+      "guidanceScale": 0,
+      "arGuidanceScale": 0,
+      "topK": 1,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "lyrics": "test",
+      "duration_seconds": 5,
+      "num_inference_steps": 1,
+      "guidance_scale": 0,
+      "ar_guidance_scale": 0,
+      "top_k": 1,
+      "seed": 0
+    }
+  },
+  {
+    "id": "generate.heartmula",
+    "input": {
+      "prompt": "test",
+      "tags": "test"
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "tags": "test",
+      "durationSeconds": 120,
+      "steps": 10,
+      "guidanceScale": 1.5,
+      "temperature": 1,
+      "topK": 50
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "tags": "test",
+      "duration_seconds": 120,
+      "num_inference_steps": 10,
+      "guidance_scale": 1.5,
+      "temperature": 1,
+      "top_k": 50
+    }
+  },
+  {
+    "id": "generate.heartmula",
+    "input": {
+      "prompt": "test",
+      "tags": "test",
+      "lyrics": "test",
+      "durationSeconds": 5,
+      "steps": 1,
+      "guidanceScale": 0,
+      "temperature": 0.1,
+      "topK": 1,
+      "seed": 0
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "tags": "test",
+      "lyrics": "test",
+      "durationSeconds": 5,
+      "steps": 1,
+      "guidanceScale": 0,
+      "temperature": 0.1,
+      "topK": 1,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "tags": "test",
+      "lyrics": "test",
+      "duration_seconds": 5,
+      "num_inference_steps": 1,
+      "guidance_scale": 0,
+      "temperature": 0.1,
+      "top_k": 1,
+      "seed": 0
+    }
+  },
+  {
+    "id": "generate.yue2",
+    "input": {
+      "prompt": "test",
+      "lyrics": "test"
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "lyrics": "test",
+      "cot": "full",
+      "maxTokens": 9000,
+      "steps": 8,
+      "seed": 1234
+    },
+    "task": "gen",
+    "request": {
+      "lyrics": "test",
+      "options": {
+        "style": "test",
+        "cot": "full",
+        "semantic_max_tokens": 9000,
+        "num_inference_steps": 8
+      },
+      "seed": 1234
+    }
+  },
+  {
+    "id": "generate.yue2",
+    "input": {
+      "prompt": "test",
+      "lyrics": "test",
+      "cot": "full",
+      "abc": "test",
+      "maxTokens": 200,
+      "guidanceScale": 0,
+      "steps": 1,
+      "seed": 0
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "lyrics": "test",
+      "cot": "full",
+      "abc": "test",
+      "maxTokens": 200,
+      "guidanceScale": 0,
+      "steps": 1,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "lyrics": "test",
+      "options": {
+        "style": "test",
+        "cot": "full",
+        "abc": "test",
+        "semantic_max_tokens": 200,
+        "guidance_scale": 0,
+        "num_inference_steps": 1
+      },
+      "seed": 0
+    }
+  },
+  {
+    "id": "generate.stableaudio",
+    "input": {
+      "prompt": "test"
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "durationSeconds": 120,
+      "steps": 8,
+      "guidanceScale": 1
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "duration_seconds": 120,
+      "num_inference_steps": 8,
+      "guidance_scale": 1
+    }
+  },
+  {
+    "id": "generate.stableaudio",
+    "input": {
+      "prompt": "test",
+      "durationSeconds": 5,
+      "steps": 1,
+      "guidanceScale": 0,
+      "seed": 0
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "durationSeconds": 5,
+      "steps": 1,
+      "guidanceScale": 0,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "duration_seconds": 5,
+      "num_inference_steps": 1,
+      "guidance_scale": 0,
+      "seed": 0
+    }
+  },
+  {
+    "id": "generate.sfx",
+    "input": {
+      "prompt": "test"
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "durationSeconds": 6,
+      "steps": 8,
+      "guidanceScale": 1
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "duration_seconds": 6,
+      "num_inference_steps": 8,
+      "guidance_scale": 1
+    }
+  },
+  {
+    "id": "generate.sfx",
+    "input": {
+      "prompt": "test",
+      "durationSeconds": 1,
+      "steps": 1,
+      "guidanceScale": 0,
+      "seed": 0
+    },
+    "staged": {},
+    "params": {
+      "prompt": "test",
+      "durationSeconds": 1,
+      "steps": 1,
+      "guidanceScale": 0,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "text": "test",
+      "duration_seconds": 1,
+      "num_inference_steps": 1,
+      "guidance_scale": 0,
+      "seed": 0
+    }
+  },
+  {
+    "id": "remix.repaint",
+    "input": {
+      "regionStart": 0,
+      "regionEnd": 2
+    },
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "regionStart": 0,
+      "regionEnd": 2,
+      "strength": 0.5,
+      "steps": 8
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "repaint",
+      "audio": "/test/source",
+      "repaint_start": 0,
+      "repaint_end": 2,
+      "text": "",
+      "repaint_strength": 0.5,
+      "num_inference_steps": 8
+    }
+  },
+  {
+    "id": "remix.repaint",
+    "input": {
+      "regionStart": 0,
+      "regionEnd": 2,
+      "lyrics": "test",
+      "prompt": "test",
+      "strength": 0,
+      "steps": 1,
+      "seed": 0
+    },
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "regionStart": 0,
+      "regionEnd": 2,
+      "lyrics": "test",
+      "prompt": "test",
+      "strength": 0,
+      "steps": 1,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "repaint",
+      "audio": "/test/source",
+      "repaint_start": 0,
+      "repaint_end": 2,
+      "text": "test",
+      "lyrics": "test",
+      "repaint_strength": 0,
+      "num_inference_steps": 1,
+      "seed": 0
+    }
+  },
+  {
+    "id": "remix.cover",
+    "input": {
+      "prompt": "test"
+    },
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "prompt": "test",
+      "steps": 8
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "cover",
+      "audio": "/test/source",
+      "text": "test",
+      "num_inference_steps": 8
+    }
+  },
+  {
+    "id": "remix.cover",
+    "input": {
+      "prompt": "test",
+      "lyrics": "test",
+      "steps": 1,
+      "seed": 0
+    },
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "prompt": "test",
+      "lyrics": "test",
+      "steps": 1,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "cover",
+      "audio": "/test/source",
+      "text": "test",
+      "lyrics": "test",
+      "num_inference_steps": 1,
+      "seed": 0
+    }
+  },
+  {
+    "id": "remix.covernofsq",
+    "input": {
+      "prompt": "test"
+    },
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "prompt": "test",
+      "steps": 8
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "cover-nofsq",
+      "audio": "/test/source",
+      "text": "test",
+      "num_inference_steps": 8
+    }
+  },
+  {
+    "id": "remix.covernofsq",
+    "input": {
+      "prompt": "test",
+      "lyrics": "test",
+      "steps": 1,
+      "seed": 0
+    },
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "prompt": "test",
+      "lyrics": "test",
+      "steps": 1,
+      "seed": 0
+    },
+    "task": "gen",
+    "request": {
+      "task_route": "cover-nofsq",
+      "audio": "/test/source",
+      "text": "test",
+      "lyrics": "test",
+      "num_inference_steps": 1,
+      "seed": 0
+    }
+  },
+  {
+    "id": "stems.separate",
+    "input": {},
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {},
+    "task": "sep",
+    "request": {
+      "audio": "/test/source"
+    }
+  },
+  {
+    "id": "stems.separate",
+    "input": {},
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {},
+    "task": "sep",
+    "request": {
+      "audio": "/test/source"
+    }
+  },
+  {
+    "id": "voice.rvc",
+    "input": {},
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "voiceId": "default",
+      "semitoneShift": 0,
+      "retrievalBlend": 0,
+      "pitchFilterRadius": 3
+    },
+    "task": "vc",
+    "request": {
+      "audio": "/test/source",
+      "options": {
+        "voice_id": "default",
+        "semitone_shift": 0,
+        "retrieval_blend": 0,
+        "pitch_filter_radius": 3
+      }
+    }
+  },
+  {
+    "id": "voice.rvc",
+    "input": {
+      "voiceId": "default",
+      "semitoneShift": -24,
+      "retrievalBlend": 0,
+      "pitchFilterRadius": 0
+    },
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {
+      "voiceId": "default",
+      "semitoneShift": -24,
+      "retrievalBlend": 0,
+      "pitchFilterRadius": 0
+    },
+    "task": "vc",
+    "request": {
+      "audio": "/test/source",
+      "options": {
+        "voice_id": "default",
+        "semitone_shift": -24,
+        "retrieval_blend": 0,
+        "pitch_filter_radius": 0
+      }
+    }
+  },
+  {
+    "id": "voice.vevo2",
+    "input": {},
+    "staged": {
+      "source": "/test/source",
+      "voiceRef": "/test/voiceRef"
+    },
+    "params": {
+      "semitoneShift": 0,
+      "steps": 32
+    },
+    "task": "svc",
+    "request": {
+      "task_route": "style_preserved_svc",
+      "audio": "/test/source",
+      "voice_ref": "/test/voiceRef",
+      "num_inference_steps": 32
+    }
+  },
+  {
+    "id": "voice.vevo2",
+    "input": {
+      "semitoneShift": -24,
+      "steps": 1,
+      "seed": 0
+    },
+    "staged": {
+      "source": "/test/source",
+      "voiceRef": "/test/voiceRef"
+    },
+    "params": {
+      "semitoneShift": -24,
+      "steps": 1,
+      "seed": 0
+    },
+    "task": "svc",
+    "request": {
+      "task_route": "style_preserved_svc",
+      "audio": "/test/source",
+      "voice_ref": "/test/voiceRef",
+      "source_shift_steps": -24,
+      "num_inference_steps": 1,
+      "seed": 0
+    }
+  },
+  {
+    "id": "generate.sing",
+    "input": {
+      "lyrics": "test"
+    },
+    "staged": {
+      "voiceRef": "/test/voiceRef"
+    },
+    "params": {
+      "lyrics": "test",
+      "maxTokens": 1500,
+      "steps": 32,
+      "temperature": 1
+    },
+    "task": "tts",
+    "request": {
+      "task_route": "text_to_singing",
+      "voice_ref": "/test/voiceRef",
+      "target_text": "test",
+      "max_tokens": 1500,
+      "num_inference_steps": 32,
+      "temperature": 1
+    }
+  },
+  {
+    "id": "generate.sing",
+    "input": {
+      "lyrics": "test",
+      "maxTokens": 100,
+      "steps": 1,
+      "temperature": 0.1,
+      "seed": 0
+    },
+    "staged": {
+      "voiceRef": "/test/voiceRef",
+      "prosodyRef": "/test/prosodyRef"
+    },
+    "params": {
+      "lyrics": "test",
+      "maxTokens": 100,
+      "steps": 1,
+      "temperature": 0.1,
+      "seed": 0
+    },
+    "task": "svc",
+    "request": {
+      "task_route": "humming_to_singing",
+      "voice_ref": "/test/voiceRef",
+      "target_text": "test",
+      "prosody_ref": "/test/prosodyRef",
+      "max_tokens": 100,
+      "num_inference_steps": 1,
+      "temperature": 0.1,
+      "seed": 0
+    }
+  },
+  {
+    "id": "analyze.midi",
+    "input": {},
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {},
+    "task": "midi",
+    "request": {
+      "audio": "/test/source"
+    }
+  },
+  {
+    "id": "analyze.midi",
+    "input": {},
+    "staged": {
+      "source": "/test/source"
+    },
+    "params": {},
+    "task": "midi",
+    "request": {
+      "audio": "/test/source"
+    }
+  }
+]

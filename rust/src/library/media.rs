@@ -55,10 +55,26 @@ impl NewAudio {
         p: &str,
         job: Option<&str>,
     ) -> Result<Value, Error> {
-        one(&tx, p)?;
+        let kind = if job.is_some() { "mix" } else { "source" };
+        let mut files = Publication::default();
+        let id = self.insert(&tx, p, job, kind, &mut files)?;
+        let item = one_asset(&tx, p, &id)?;
+        files.commit(tx)?;
+        Ok(item)
+    }
+
+    pub fn insert(
+        self,
+        tx: &Connection,
+        p: &str,
+        job: Option<&str>,
+        kind: &str,
+        files: &mut Publication,
+    ) -> Result<String, Error> {
+        one(tx, p)?;
         let id = Uuid::new_v4().to_string();
         let facts = self.facts;
-        let kind = if job.is_some() { "mix" } else { "source" };
+
         let size = self.temp.as_file().metadata().map_err(io_error)?.len();
         let path = self
             .temp
@@ -66,17 +82,35 @@ impl NewAudio {
             .with_file_name(format!("{id}.{}", facts.format));
         tx.execute("INSERT INTO assets(id,project_id,kind,label,filename,format,bytes,checksum,duration_seconds,sample_rate,channels,peaks,job_id)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",params![id,p,kind,self.label,self.filename,facts.format,size,self.checksum,facts.duration,facts.rate,facts.channels,self.peaks,job]).map_err(internal)?;
-        let item = one_asset(&tx, p, &id)?;
-        self.temp
-            .persist_noclobber(&path)
+        files.persist(self.temp, path)?;
+        Ok(id)
+    }
+}
+
+// Roll back all published files if any output fails, including SQL commit.
+// This also covers an error after one of several stems was already renamed.
+#[derive(Default)]
+pub(super) struct Publication(Vec<std::path::PathBuf>);
+impl Publication {
+    pub fn persist(&mut self, temp: NamedTempFile, path: std::path::PathBuf) -> Result<(), Error> {
+        temp.persist_noclobber(&path)
             .map_err(|e| io_error(e.error))?;
-        if let Err(e) = tx.commit() {
-            if let Err(cleanup) = std::fs::remove_file(path) {
-                tracing::error!(%cleanup,"Failed to remove unpublished audio");
+        self.0.push(path);
+        Ok(())
+    }
+    pub fn commit(mut self, tx: rusqlite::Transaction<'_>) -> Result<(), Error> {
+        tx.commit().map_err(internal)?;
+        self.0.clear();
+        Ok(())
+    }
+}
+impl Drop for Publication {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            if let Err(e) = std::fs::remove_file(path) {
+                tracing::error!(%e,"Failed to remove unpublished output")
             }
-            return Err(internal(e));
         }
-        Ok(item)
     }
 }
 

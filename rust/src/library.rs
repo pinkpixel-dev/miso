@@ -2,6 +2,7 @@ pub mod catalog;
 mod decode;
 pub mod export;
 pub mod history;
+pub mod jobs;
 pub mod media;
 pub mod mix;
 pub mod saved;

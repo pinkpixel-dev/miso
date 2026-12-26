@@ -7,6 +7,7 @@ on:
       - "src/server/db/migrations/**"
       - "src/server/library/fixtures/**"
       - "src/server/audiocpp/fixtures/**"
+      - "src/client/components/sound/Transcriptions.tsx"
       - "src/server/tasks/**"
       - "src/server/catalog/**"
   pull_request:
@@ -35,6 +36,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
+      - run: npm run typecheck
       - run: node --import tsx rust/registry/export.mjs
       - run: git diff --exit-code -- rust/registry
   container:

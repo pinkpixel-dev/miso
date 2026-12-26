@@ -14,7 +14,7 @@ fn internal(_: impl std::fmt::Display) -> (StatusCode, Json<Value>) {
         "Could not access settings",
     )
 }
-fn read(db: &Connection, default_url: &str) -> rusqlite::Result<Value> {
+pub(crate) fn read(db: &Connection, default_url: &str) -> rusqlite::Result<Value> {
     let mut stmt = db.prepare("SELECT key,value FROM settings")?;
     let values = stmt
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?

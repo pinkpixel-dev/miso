@@ -1,0 +1,418 @@
+use super::*;
+use axum::routing::post;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use std::sync::Mutex;
+
+const MODEL: &str = "ace_step_turbo_q8_0";
+const SEP: &str = "bs_roformer_q8_0";
+const MIDI: &str = "muscriptor_small_f32";
+
+fn request() -> Value {
+    json!({"taskId":"generate.text2music","modelId":MODEL,"params":{"prompt":"test","extra":false,"steps":"9"},"originalPrompt":"test","title":"  Example  "})
+}
+
+#[tokio::test]
+async fn submission_validation_ownership_and_cancellation() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let q = f.project().await;
+    let item = f.upload(&q, wav(1, 8000, &[0, 1])).await;
+    let path = format!("projects/{p}/jobs");
+    for patch in [
+        json!({"taskId":"unknown"}),
+        json!({"modelId":SEP}),
+        json!({"params":{}}),
+        json!({"params":{"prompt":"test","steps":0}}),
+        json!({"taskId":"remix.repaint","params":{"regionStart":2,"regionEnd":1}}),
+        json!({"taskId":"stems.separate","modelId":SEP}),
+        json!({"studio":{"vocalMode":"invalid"}}),
+        json!({"inputs":[{"assetId":item["id"],"role":"source"}]}),
+    ] {
+        let mut body = request();
+        body.as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        f.api("POST", &path, body, 400).await;
+    }
+    f.api("POST",&path,json!({"taskId":"stems.separate","modelId":SEP,"inputs":[{"assetId":item["id"],"role":"source"}]}),404).await;
+    assert_eq!(f.api("GET", &path, Value::Null, 200).await, json!([]));
+    let queued = f.api("POST", &path, request(), 201).await;
+    let id = queued["id"].as_str().unwrap();
+    assert_eq!(queued["state"], "queued");
+    assert_eq!(queued["title"], "Example");
+    assert_eq!(queued["params"]["steps"], 9);
+    assert!(queued["params"].get("extra").is_none() && queued.get("originalPrompt").is_none());
+    f.api(
+        "DELETE",
+        &format!("projects/{q}/jobs/{id}"),
+        Value::Null,
+        404,
+    )
+    .await;
+    let cancelled = f
+        .api("DELETE", &format!("{path}/{id}"), Value::Null, 200)
+        .await;
+    assert_eq!(cancelled["state"], "cancelled");
+    assert!(cancelled["finishedAt"].is_string());
+    f.api("DELETE", &format!("{path}/{id}"), Value::Null, 409)
+        .await;
+}
+
+#[derive(Clone, Default)]
+struct Calls {
+    posts: Arc<Mutex<Vec<(String, Value)>>>,
+    uploads: Arc<Mutex<Vec<Bytes>>>,
+    results: Arc<Mutex<std::collections::VecDeque<(StatusCode, Value)>>>,
+}
+impl Calls {
+    fn respond(&self, status: StatusCode, body: Value) {
+        self.results.lock().unwrap().push_back((status, body))
+    }
+    async fn fixture(&self) -> Fixture {
+        let uploads = self.uploads.clone();
+        let calls = self.clone();
+        let app=Router::new()
+            .route("/v1/models",get(||async{Json(json!({"data":[{"id":"old","loaded":true}]}))}))
+            .route("/v1/ui/models/package-sizes",get(||async{Json(json!({"state":"complete","data":[{"id":MODEL,"installed":true},{"id":SEP,"installed":true},{"id":MIDI,"installed":true}]}))}))
+            .route("/v1/ui/models-root",get(||async{Json(json!({"models_root":"/models/"}))}))
+            .route("/v1/ui/models/install-status",get(||async{Json(json!({"state":"complete","exit_code":0,"downloaded_bytes":42}))}))
+            .route("/v1/ui/upload",post(move|data:Bytes|async move{
+                let mut list=uploads.lock().unwrap();
+                list.push(data);
+                Json(json!({"path":format!("/staged/{}",list.len())}))
+            }))
+            .route("/v1/{*path}",post(move|uri:axum::http::Uri,Json(body):Json<Value>|async move{
+                calls.posts.lock().unwrap().push((uri.path().to_owned(),body));
+                let (code,response)=if uri.path()=="/v1/tasks/run"{
+                    calls.results.lock().unwrap().pop_front().unwrap_or((StatusCode::BAD_REQUEST,json!({})))
+                }else{(StatusCode::OK,json!({}))};
+                (code,Json(response))
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Fixture::backend(url)
+    }
+}
+
+async fn done(f: &Fixture, p: &str, id: &Value) -> Value {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let jobs = f
+                .api("GET", &format!("projects/{p}/jobs"), Value::Null, 200)
+                .await;
+            let job = jobs
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|j| j["id"] == *id)
+                .unwrap();
+            if job["finishedAt"].is_string() {
+                return job.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("job did not reach a terminal state")
+}
+
+#[tokio::test]
+async fn worker_loads_model_persists_audio_and_recovers_after_restart() {
+    let calls = Calls::default();
+    let f = calls.fixture().await;
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let interrupted = f.api("POST", &path, request(), 201).await;
+    f.db()
+        .execute("UPDATE jobs SET state='running'", [])
+        .unwrap();
+    let queued = f.api("POST", &path, request(), 201).await;
+    let raw = wav(1, 8000, &[0; 80]);
+    calls.respond(StatusCode::OK,json!({"named_audio_outputs":[{"id":"audio_0","audio":STANDARD.encode(&raw)}],"artifacts":[{"meta":{"extension":"abc"},"payload":"WDox"}]}));
+    library::jobs::start(f.state.clone()).await.unwrap();
+    assert_eq!(done(&f, &p, &interrupted["id"]).await["state"], "failed");
+    let job = done(&f, &p, &queued["id"]).await;
+    assert_eq!(job["state"], "complete", "{job}");
+    let asset = job["outputAssetIds"][0].as_str().unwrap();
+    let info = f
+        .api(
+            "GET",
+            &format!("projects/{p}/assets/{asset}"),
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(info["kind"], "generated");
+    assert_eq!(info["label"], "Example");
+    assert_eq!(info["hasScore"], true);
+    assert_eq!(
+        fs::read(f.project_dir(&p).join(format!("{asset}.wav"))).unwrap(),
+        raw
+    );
+    let posts = calls.posts.lock().unwrap();
+    assert_eq!(posts[0].0, "/v1/models/unload");
+    assert_eq!(posts[1].1["path"], "/models/ACE-Step1.5-GGUF/turbo");
+    assert_eq!(posts[1].1["session_options"]["ace_step.mem_saver"], "true");
+    assert_eq!(posts[2].1["request"]["task_route"], "text2music");
+    assert_eq!(posts[2].1["model"], format!("miso:{MODEL}"));
+}
+
+#[tokio::test]
+async fn staging_converts_rates_and_midi_preview_removes_lead_in() {
+    let calls = Calls::default();
+    let f = calls.fixture().await;
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let item = f.upload(&p, wav(1, 48000, &[0; 480])).await;
+    let raw = STANDARD.encode(wav(1, 44100, &[0; 441]));
+    calls.respond(
+        StatusCode::OK,
+        json!({"named_audio_outputs":[{"id":"a","audio":raw},{"id":"b","audio":raw}]}),
+    );
+    calls.respond(
+        StatusCode::OK,
+        json!({"artifacts":[{"kind":"midi","payload":"TVRoZA=="}],"text":json!([
+        {"type":"start","index":0,"pitch":60,"start_time":1.25},
+        {"type":"end","start_event_index":0,"end_time":1.5}
+    ]).to_string()}),
+    );
+    library::jobs::start(f.state.clone()).await.unwrap();
+    for (task, model) in [("stems.separate", SEP), ("analyze.midi", MIDI)] {
+        let body = json!({"taskId":task,"modelId":model,"inputs":[{"assetId":item["id"],"role":"source"}]});
+        let job = f.api("POST", &path, body, 201).await;
+        let result = done(&f, &p, &job["id"]).await;
+        assert_eq!(result["state"], "complete", "{result}");
+        if model == SEP {
+            assert_eq!(result["outputAssetIds"].as_array().unwrap().len(), 2)
+        }
+    }
+    let artifacts = f
+        .api("GET", &format!("projects/{p}/midi"), Value::Null, 200)
+        .await;
+    assert_eq!(artifacts[0]["notes"][0]["start"], 0.25);
+    assert_eq!(artifacts[0]["durationSeconds"], 0.5);
+    let uploads = calls.uploads.lock().unwrap();
+    let split = hound::WavReader::new(Cursor::new(&uploads[0])).unwrap();
+    assert_eq!((split.spec().sample_rate, split.duration()), (44100, 441));
+    let midi = hound::WavReader::new(Cursor::new(&uploads[1])).unwrap();
+    assert_eq!((midi.spec().sample_rate, midi.duration()), (48000, 48480));
+}
+
+#[tokio::test]
+async fn cached_paths_are_retried_and_output_groups_rollback() {
+    let calls = Calls::default();
+    let f = calls.fixture().await;
+    let p = f.project().await;
+    let item = f.upload(&p, wav(1, 44100, &[0; 441])).await;
+    let db = f.db();
+    db.execute(
+        "INSERT INTO staged_uploads(asset_id,server_identity,remote_path) VALUES(?,?,'/expired')",
+        params![item["id"].as_str(), f.state.backend_url],
+    )
+    .unwrap();
+    db.execute_batch("CREATE TRIGGER fail_second BEFORE INSERT ON assets WHEN NEW.label LIKE '%(b)' BEGIN SELECT RAISE(ABORT,'rollback'); END;").unwrap();
+    let raw = STANDARD.encode(wav(1, 44100, &[0; 441]));
+    calls.respond(
+        StatusCode::BAD_REQUEST,
+        json!({"error":{"message":"missing /expired"}}),
+    );
+    calls.respond(
+        StatusCode::OK,
+        json!({"named_audio_outputs":[{"id":"a","audio":raw},{"id":"b","audio":raw}]}),
+    );
+    let body = json!({"taskId":"stems.separate","modelId":SEP,"inputs":[{"assetId":item["id"],"role":"source"}]});
+    let job = f
+        .api("POST", &format!("projects/{p}/jobs"), body, 201)
+        .await;
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let result = done(&f, &p, &job["id"]).await;
+    assert_eq!(result["state"], "failed");
+    assert_eq!(result["attempts"], 1);
+    assert_eq!(calls.uploads.lock().unwrap().len(), 1);
+    assert_eq!(result["outputAssetIds"], json!([]));
+    assert_eq!(fs::read_dir(f.project_dir(&p)).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn install_folder_conflicts_cancel_and_remove() {
+    let calls = Calls::default();
+    let f = calls.fixture().await;
+    let path = format!("catalog/packages/{MODEL}");
+    f.api("POST", &format!("{path}/install"), Value::Null, 200)
+        .await;
+    f.api(
+        "POST",
+        "catalog/packages/ace_step_turbo_bf16/install",
+        Value::Null,
+        409,
+    )
+    .await;
+    f.api("POST", &format!("{path}/install/stop"), Value::Null, 200)
+        .await;
+    assert_eq!(
+        f.db()
+            .query_row("SELECT state FROM installs", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "cancelled"
+    );
+    f.api("DELETE", &path, Value::Null, 200).await;
+    f.api("POST", "backend/unload", Value::Null, 200).await;
+    assert_eq!(calls.posts.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn native_midi_without_an_inference_server() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let tasks = f.api("GET", "tasks", Value::Null, 200).await;
+    let midi = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "analyze.midi")
+        .unwrap();
+    assert!(midi["packageIds"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("rust-yin")));
+    library::jobs::start(f.state.clone()).await.unwrap();
+    // A single synthetic 440 Hz test signal with silence before and after it.
+    let samples: Vec<_> = (0..44100)
+        .map(|i| {
+            if (4410..39690).contains(&i) {
+                ((i as f64 * 440. * std::f64::consts::TAU / 44100.).sin() * 10000.) as i16
+            } else {
+                0
+            }
+        })
+        .collect();
+    for silent in [true, false] {
+        let bytes = if silent {
+            wav(1, 8000, &[0; 800])
+        } else {
+            wav(1, 44100, &samples)
+        };
+        let source = f.upload(&p, bytes).await;
+        let job=f.api("POST",&format!("projects/{p}/jobs"),json!({"taskId":"analyze.midi","modelId":"rust-yin","inputs":[{"assetId":source["id"],"role":"source"}]}),201).await;
+        let result = done(&f, &p, &job["id"]).await;
+        if silent {
+            assert_eq!(result["state"], "failed");
+            assert!(result["error"].as_str().unwrap().contains("pitch"));
+            continue;
+        }
+        assert_eq!(result["state"], "complete", "{result}");
+        let list = f
+            .api("GET", &format!("projects/{p}/midi"), Value::Null, 200)
+            .await;
+        assert_eq!(list[0]["noteCount"], 1);
+        assert_eq!(list[0]["notes"][0]["pitch"], 69);
+        assert!((0.07..0.14).contains(&list[0]["notes"][0]["start"].as_f64().unwrap()));
+        let id = list[0]["id"].as_str().unwrap();
+        let (_, data) = f
+            .request(
+                "GET",
+                &format!("projects/{p}/midi/{id}/download"),
+                &[],
+                "",
+                200,
+            )
+            .await;
+        assert_eq!(&data[..4], b"MThd");
+        assert_eq!(&data[14..18], b"MTrk");
+        assert_eq!(
+            u32::from_be_bytes(data[18..22].try_into().unwrap()) as usize,
+            data.len() - 22
+        );
+        assert_eq!(&data[data.len() - 4..], &[0, 255, 47, 0]);
+    }
+}
+
+#[tokio::test]
+async fn a_settings_change_never_redirects_a_queued_upload() {
+    let calls = Calls::default();
+    let f = Fixture::new();
+    let p = f.project().await;
+    let item = f.upload(&p, wav(1, 44100, &[0; 441])).await;
+    let body = json!({"taskId":"stems.separate","modelId":SEP,"inputs":[{"assetId":item["id"],"role":"source"}]});
+    let job = f
+        .api("POST", &format!("projects/{p}/jobs"), body, 201)
+        .await;
+    let new = calls.fixture().await;
+    f.api(
+        "PUT",
+        "settings",
+        json!({"backendUrl":new.state.backend_url}),
+        200,
+    )
+    .await;
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let result = done(&f, &p, &job["id"]).await;
+    assert_eq!(result["state"], "failed");
+    assert!(result["error"]
+        .as_str()
+        .unwrap()
+        .contains("Backend changed"));
+    assert!(calls.uploads.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn backend_busy_retry_keeps_one_job_and_one_output() {
+    let calls = Calls::default();
+    let f = calls.fixture().await;
+    let p = f.project().await;
+    calls.respond(StatusCode::SERVICE_UNAVAILABLE, json!({}));
+    calls.respond(
+        StatusCode::OK,
+        json!({"audio":STANDARD.encode(wav(1,8000,&[0;8]))}),
+    );
+    let queued = f
+        .api("POST", &format!("projects/{p}/jobs"), request(), 201)
+        .await;
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let job = done(&f, &p, &queued["id"]).await;
+    assert_eq!(job["attempts"], 1);
+    assert_eq!(job["state"], "complete", "{job}");
+    assert_eq!(job["outputAssetIds"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        calls
+            .posts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(path, _)| path == "/v1/tasks/run")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn polling_resumes_active_downloads_on_startup() {
+    let calls = Calls::default();
+    let f = calls.fixture().await;
+    f.api(
+        "POST",
+        &format!("catalog/packages/{MODEL}/install"),
+        Value::Null,
+        200,
+    )
+    .await;
+    library::jobs::start(f.state.clone()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let report = f
+                .db()
+                .query_row("SELECT state,downloaded_bytes FROM installs", [], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))
+                })
+                .unwrap();
+            if report.0 == "complete" {
+                assert_eq!(report.1, Some(42));
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap()
+}

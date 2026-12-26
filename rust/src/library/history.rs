@@ -24,7 +24,7 @@ fn descriptor(v: &Value) -> Option<String> {
     };
     (text.encode_utf16().count() <= 600).then_some(text)
 }
-fn studio(raw: &str) -> Option<Value> {
+pub(super) fn studio(raw: &str) -> Option<Value> {
     let v: Value = serde_json::from_str(raw).ok()?;
     let style = descriptor(if v["style"].is_null() {
         &v["genre"]
@@ -55,13 +55,21 @@ fn studio(raw: &str) -> Option<Value> {
 }
 
 fn jobs(db: &Connection, p: &str) -> ResultJson {
+    Ok(Json(Value::Array(select(db, p, None)?)))
+}
+pub(super) fn job(db: &Connection, p: &str, id: &str) -> Result<Value, Error> {
+    select(db, p, Some(id))?
+        .pop()
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Unknown job"))
+}
+fn select(db: &Connection, p: &str, id: Option<&str>) -> Result<Vec<Value>, Error> {
     one(db, p)?;
     let mut stmt=db.prepare("SELECT j.*,
         (SELECT json_group_array(id ORDER BY created_at,rowid) FROM assets WHERE job_id=j.id AND project_id=j.project_id) AS outputs,
         (SELECT json_group_array(json_object('assetId',l.asset_id,'role',l.role) ORDER BY l.role)
           FROM asset_lineage l JOIN assets a ON a.id=l.asset_id WHERE l.job_id=j.id AND a.project_id=j.project_id) AS inputs
-        FROM jobs j WHERE project_id=? ORDER BY created_at DESC,rowid DESC").map_err(internal)?;
-    let rows=stmt.query_map([p],|r|{
+        FROM jobs j WHERE project_id=?1 AND (?2 IS NULL OR j.id=?2) ORDER BY created_at DESC,rowid DESC").map_err(internal)?;
+    let rows=stmt.query_map(params![p,id], |r|{
         let field=|key:&str|r.get::<_,String>(key);
         let mut v=json!({"id":field("id")?,"projectId":p,"taskId":field("task_id")?,"modelId":field("model_id")?,
             "params":serde_json::from_str::<Value>(&field("params")?).unwrap_or(json!({})),
@@ -74,7 +82,7 @@ fn jobs(db: &Connection, p: &str) -> ResultJson {
         if let Some(state)=r.get::<_,Option<String>>("studio")?.as_deref().and_then(studio){v["studio"]=state}
         Ok(v)
     }).map_err(internal)?.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)?;
-    Ok(Json(json!(rows)))
+    Ok(rows)
 }
 
 pub async fn list(State(s): State<AppState>, Path(p): Path<String>) -> ResultJson {
