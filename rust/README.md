@@ -61,10 +61,10 @@ cargo test --release --locked --manifest-path rust/Cargo.toml whisper_checkpoint
 Install **ACE-Step 1.5 Turbo · Rust** and **Whisper base.en · Rust** under **Models**. The checker runs on the CPU and ACE-Step uses your configured devices.
 
 - **New song** — In **Create**, set the vocal language to `en`, supply the full lyrics and choose **English lyric check → Auto-repaint errors**. Try **Follow words in order** and give the singer enough time for every chorus.
-- **Saved take or imported WAV** — Open **Remix → Repair English lyrics**. Check the full lyric sheet. The form can reuse a saved song's lyrics and settings. For an import, supply the complete words and optionally describe the music and voice. Choose **Whole song** or **Final chorus only**. The source stays in your project and the job saves a separate take.
+- **Saved take or imported WAV** — Open **Remix → Repair English lyrics**. Check the full lyric sheet. The form can reuse a saved song's lyrics and settings. For an import, supply the complete words and optionally describe the music and voice. Choose **Whole song**, **Final chorus only** or **Extra repeats only**. The source stays in your project and the job saves a separate take.
 - **Choruses** — Mark the last one with `[Chorus]` or `[Final Chorus]`. Use `[Repeat Chorus]` after a written `[Chorus]` for a verbatim repeat. Write variations in full. The final-only option requires a chorus heading.
 
-The checker estimates word positions from Whisper attention and aligns the transcript to the expanded lyrics. It prioritizes the last chorus, repeated phrases and other word errors. It attempts up to three non-overlapping sections of 2–24 seconds. Unreliable alignments and sections with too little room can be skipped. An entirely absent last chorus needs a preceding vocal anchor and enough space at the end.
+The checker estimates word positions from Whisper attention and aligns the transcript to the expanded lyrics. It prioritizes the last chorus, repeated phrases and other word errors. It chooses up to three non-overlapping sections of 2–24 seconds. For an immediately doubled line ending, it can narrow the edit to just the second copy and ask ACE-Step to continue the accompaniment. This requires transcript evidence of extra words, adjacent matching phrases and enough time between them to make a cut. The edit must remove repeat flags and reduce extra words. Unreliable alignments and sections with too little room can be skipped. An entirely absent last chorus needs a preceding vocal anchor and enough space at the end.
 
 For a verbatim closing chorus, the worker may crossfade a clean earlier performance from the same song into the available space. This reuses the backing music too. It requires identical written lines and a matching earlier transcript. The replacement must have no missing, extra or repeated words. A chorus of at least 12 words can have one substitution. Otherwise the worker tries native ACE-Step repaint with the intended lines, word timing and surrounding audio. Repainting changes the whole mix inside the edit. Check the transitions, arrangement and vocal tone by ear.
 
@@ -72,7 +72,7 @@ The checker re-transcribes affected windows using the original cuts and rescorin
 
 **Lyric check** in the queue and take details shows before and after counts, line numbers, time ranges, outcomes and any reused chorus. Rejected attempts can leave errors in place. Transcription mistakes can also cause false positives. Use manual **Repaint** for remaining phrases.
 
-API clients can set `lyricCheck` to `repair` on `generate.acestep`. For a saved source use the following job body with a complete lyric sheet. Replace the example asset ID. The optional `repairScope` defaults to `whole`. The saved `lyricReview.repairs` entries use seconds and one-based line numbers in the expanded sheet.
+API clients can set `lyricCheck` to `repair` on `generate.acestep`. For a saved source use the following job body with a complete lyric sheet. Replace the example asset ID. The optional `repairScope` can be `whole` (default), `final` or `repeats`. The saved `lyricReview.repairs` entries use seconds and one-based line numbers in the expanded sheet.
 
 ```json
 {

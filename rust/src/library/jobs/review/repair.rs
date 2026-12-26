@@ -192,6 +192,40 @@ fn improves(before: &Score, after: &Score, range: Range<usize>) -> bool {
             })
 }
 
+// A doubled ending can be fixed without asking the singer to perform the
+// whole line again. Only remove a second phrase when the alignment shows
+// exactly that many extra words and the two adjacent copies agree.
+fn doubled_ending(
+    score: &Score,
+    heard: &[String],
+    centers: &[usize],
+    target: &Target,
+) -> Option<Range<usize>> {
+    if target.lines.len() != 1 || centers.len() != heard.len() {
+        return None;
+    }
+    let row = score.lines.get(target.lines.start)?;
+    let n = row.extra;
+    let end = row.last? + 1;
+    if !(2..=12).contains(&n) || row.repeated < 2 || row.missing != 0 || end - row.first? < 2 * n {
+        return None;
+    }
+    let mid = end - n;
+    let matches = heard[mid - n..mid]
+        .iter()
+        .zip(&heard[mid..end])
+        .filter(|(a, b)| a == b)
+        .count();
+    if matches * 4 < n * 3 || centers[mid] < centers[mid - 1] + RATE / 5 {
+        return None;
+    }
+    let start = centers[mid - 1].midpoint(centers[mid]);
+    if start <= target.frames.start || start + RATE > target.frames.end {
+        return None;
+    }
+    Some(start..target.frames.end)
+}
+
 pub(in crate::library::jobs) fn run(
     dir: &FsPath,
     p: &Value,
@@ -210,13 +244,18 @@ pub(in crate::library::jobs) fn run(
     let mut score = align::compare(lyrics, &transcript);
     let before = json!(score);
     let mut repairs = vec![];
-    let targets = if centers.len() == align::normalize(&transcript).len() {
-        plan(lyrics, &score, centers, pcm.len() / 2)
-    } else {
-        vec![]
-    };
+    let targets = plan(lyrics, &score, centers, pcm.len() / 2);
     let final_only = p["repairScope"] == "final";
-    for target in targets {
+    let repeats_only = p["repairScope"] == "repeats";
+    let heard = align::normalize(&transcript);
+    let targets = targets
+        .into_iter()
+        .map(|t| {
+            let ending = doubled_ending(&score, &heard, centers, &t);
+            (t, ending)
+        })
+        .collect::<Vec<_>>();
+    for (mut target, ending) in targets {
         if final_only && !target.final_chorus {
             continue;
         }
@@ -226,13 +265,30 @@ pub(in crate::library::jobs) fn run(
         {
             continue;
         }
+        if repeats_only
+            && score.lines[target.lines.clone()]
+                .iter()
+                .all(|l| l.repeated == 0)
+        {
+            continue;
+        }
         let mut params = p.clone();
+        let backing = ending.is_some();
+        if let Some(range) = ending {
+            target.frames = range;
+            target.lyrics = "[Instrumental]".into();
+            params["prompt"] =
+                json!("brief instrumental break, matching accompaniment, steady rhythm");
+        }
         params["lyrics"] = json!(target.lyrics);
         params["regionStart"] = json!(target.frames.start as f64 / RATE as f64);
         params["regionEnd"] = json!(target.frames.end as f64 / RATE as f64);
         params["lyricGuide"] = json!("ordered");
         params["strength"] = json!(1.);
         let mut result = json!({"start":params["regionStart"],"end":params["regionEnd"],"firstLine":target.lines.start+1,"lastLine":target.lines.end,"finalChorus":target.final_chorus,"before":score.penalty(),"status":"failed"});
+        if backing {
+            result["backingOnly"] = json!(true);
+        }
         // A complete verbatim chorus can be checked cheaply before
         // running diffusion. Allow one uncertain substitution in a long
         // repeat, but no missing, additional or repeated words.
@@ -269,7 +325,10 @@ pub(in crate::library::jobs) fn run(
                     let text = checked.text();
                     let new = align::compare(lyrics, &text);
                     result["after"] = json!(new.penalty());
-                    if improves(&score, &new, target.lines) {
+                    if (!backing || new.extra < score.extra)
+                        && (!(backing || repeats_only) || new.repeated < score.repeated)
+                        && improves(&score, &new, target.lines)
+                    {
                         reading = checked;
                         score = new;
                         pcm = candidate;
@@ -288,7 +347,7 @@ pub(in crate::library::jobs) fn run(
             break;
         }
     }
-    let report = json!({"before":before,"finalOnly":final_only,"source":source,"selected":0,"retryFailed":false,"repairs":repairs,"transcript":transcript,
+    let report = json!({"before":before,"finalOnly":final_only,"repeatsOnly":repeats_only,"source":source,"selected":0,"retryFailed":false,"repairs":repairs,"transcript":transcript,
         "takes":[{"guide":p["lyricGuide"].as_str().unwrap_or("ordered"),"timing":p["lyricTiming"].as_f64().unwrap_or(0.),"score":score,"penalty":score.penalty()}]});
     Ok((pcm, report))
 }
@@ -341,6 +400,30 @@ mod tests {
         assert_eq!(targets[0].frames.len(), 6 * RATE);
     }
 
+    #[test]
+    fn isolate_only_the_second_copy_when_a_phrase_is_doubled() {
+        let lyrics = "Someone on the street below\nIs folding up a chair";
+        let transcript =
+            "Someone on the street below is folding up the chairs folding up the chair";
+        let heard = align::normalize(transcript);
+        let score = align::compare(lyrics, transcript);
+        let centers = (1..=14).map(|i| i * RATE).collect::<Vec<_>>();
+        let targets = plan(lyrics, &score, &centers, 18 * RATE);
+        let target = &targets[0];
+        assert_eq!(target.lines, 1..2);
+        let region = doubled_ending(&score, &heard, &centers, target).unwrap();
+        assert_eq!(region.start, 10 * RATE + RATE / 2);
+        assert!(region.end > 14 * RATE);
+        let requested = align::compare(&transcript.replace("below is", "below\nis"), transcript);
+        assert!(doubled_ending(&requested, &heard, &centers, target).is_none());
+        let different = align::normalize(
+            "someone on the street below is folding up a chair while the world sleeps",
+        );
+        assert!(doubled_ending(&score, &different, &centers, target).is_none());
+        let mut close = centers.clone();
+        close[10] = close[9] + RATE / 20;
+        assert!(doubled_ending(&score, &heard, &close, target).is_none());
+    }
     #[test]
     fn clean_sections_are_untouched_and_work_is_bounded() {
         let lyrics = "Blue skies fill the valley\n".repeat(14);

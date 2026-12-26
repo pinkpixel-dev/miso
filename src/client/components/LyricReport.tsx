@@ -1,5 +1,19 @@
 import type { LyricReview } from '../../shared/types.ts';
 
+function outcome(edit: NonNullable<LyricReview['repairs']>[number]) {
+  if (edit.status === 'failed') return 'Repair failed, original kept';
+  if (edit.status === 'rejected') return 'Original kept';
+  if (edit.chorusFrom !== undefined) return `Reused matching chorus from ${edit.chorusFrom.toFixed(2)} s`;
+  return edit.backingOnly ? 'Repainted the extra copy with backing only' : 'Repaint saved';
+}
+
+function noRepair(review: LyricReview, edits: number) {
+  if (!edits) return 'No repair needed.';
+  if (review.finalOnly) return 'No final chorus edit to apply. Audio unchanged.';
+  if (review.repeatsOnly) return 'No extra repeat could be targeted. Audio unchanged.';
+  return 'Could not locate a reliable section to repaint. Audio unchanged.';
+}
+
 export function LyricReport({ review, lyrics }: { review: LyricReview; lyrics: string }) {
   const take = review.takes[review.selected];
   if (!take) return null;
@@ -17,24 +31,18 @@ export function LyricReport({ review, lyrics }: { review: LyricReview; lyrics: s
       {review.before && review.repairs && (
         <div className="mt-2">
           <h4 className="font-semibold">
-            {review.finalOnly ? 'Final chorus repair · full-song scores' : 'Automatic repaint'}
+            {review.finalOnly ? 'Final chorus repair · full-song scores' : review.repeatsOnly
+              ? 'Extra repeats only · full-song scores' : 'Automatic repaint'}
           </h4>
           <p>
             Before → saved · {review.before.edits} → {score.edits} word edits · {review.before.missing} → {score.missing} missing · {review.before.repeated} → {score.repeated} repeated
           </p>
-          {review.repairs.length === 0 && (
-            <p>{score.edits === 0 ? 'No repair needed.' : review.finalOnly
-              ? 'No reliable final chorus edit was needed or available. Audio unchanged.'
-              : 'Could not locate a reliable section to repaint. Audio unchanged.'}</p>
-          )}
+          {review.repairs.length === 0 && <p>{noRepair(review, score.edits)}</p>}
           {review.repairs.map((edit) => (
             <p key={edit.start} className="mt-1">
               {edit.finalChorus && 'Final chorus · '}
               {edit.firstLine === edit.lastLine ? `Line ${edit.firstLine}` : `Lines ${edit.firstLine}–${edit.lastLine}`}
-              {' · '}{edit.start.toFixed(2)}–{edit.end.toFixed(2)} s · {edit.status === 'accepted'
-                ? edit.chorusFrom !== undefined
-                  ? `Reused matching chorus from ${edit.chorusFrom.toFixed(2)} s`
-                  : 'Repaint saved' : edit.status === 'failed' ? 'Repair failed, original kept' : 'Original kept'}
+              {' · '}{edit.start.toFixed(2)}–{edit.end.toFixed(2)} s · {outcome(edit)}
             </p>
           ))}
         </div>

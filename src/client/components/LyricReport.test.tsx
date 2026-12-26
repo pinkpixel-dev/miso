@@ -73,3 +73,13 @@ it('distinguishes a verified earlier chorus from a neural repaint', () => {
   expect(html).toContain('Reused matching chorus from 31.06 s');
   expect(html).not.toContain('Repaint saved');
 });
+
+it('labels backing-only repairs separately from re-sung lines', () => {
+  const html = renderToStaticMarkup(<LyricReport lyrics="Song" review={{
+    ...report, repeatsOnly: true, before: report.takes[0]!.score,
+    repairs: [{ start: 15.11, end: 17.91, firstLine: 5, lastLine: 5, finalChorus: false, before: 12,
+      after: 3, status: 'accepted', backingOnly: true }],
+  }} />);
+  expect(html).toContain('Extra repeats only');
+  expect(html).toContain('Repainted the extra copy with backing only');
+});

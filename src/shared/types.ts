@@ -437,6 +437,7 @@ export interface LyricReview {
   retryFailed: boolean;
   source?: boolean;
   finalOnly?: boolean;
+  repeatsOnly?: boolean;
   before?: { edits: number; missing: number; repeated: number };
   repairs?: {
     firstLine: number;
@@ -445,6 +446,7 @@ export interface LyricReview {
     end: number;
     finalChorus: boolean;
     chorusFrom?: number;
+    backingOnly?: boolean;
     before: number;
     after?: number;
     status: 'accepted' | 'rejected' | 'failed';
