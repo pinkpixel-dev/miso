@@ -81,3 +81,56 @@ mod tests{
         assert!(one_asset(&db,"q","a").is_err());
     }
 }
+
+pub async fn library_list(State(s):State<AppState>)->ResultJson{
+    run(s,|db|{
+        let mut stmt=db.prepare("SELECT a.id,a.project_id,p.name,a.label,a.kind,a.format,a.bytes,a.duration_seconds,a.created_at,a.peaks IS NOT NULL,EXISTS(SELECT 1 FROM score_artifacts s WHERE s.asset_id=a.id),j.task_id,j.title,j.params FROM assets a JOIN projects p ON p.id=a.project_id LEFT JOIN jobs j ON j.id=a.job_id ORDER BY a.created_at DESC,a.rowid DESC").map_err(internal)?;
+        let rows=stmt.query_map([],|r|{
+            let mut v=json!({"assetId":r.get::<_,String>(0)?,"projectId":r.get::<_,String>(1)?,"projectName":r.get::<_,String>(2)?,"label":r.get::<_,String>(3)?,"kind":r.get::<_,String>(4)?,"format":r.get::<_,String>(5)?,"bytes":r.get::<_,i64>(6)?,"createdAt":r.get::<_,String>(8)?,"hasPeaks":r.get::<_,bool>(9)?,"hasScore":r.get::<_,bool>(10)?});
+            if let Some(x)=r.get::<_,Option<f64>>(7)?{v["durationSeconds"]=json!(x);}
+            for (i,key) in [(11,"taskId"),(12,"title")]{if let Some(x)=r.get::<_,Option<String>>(i)?{v[key]=json!(x);}}
+            if let Some(raw)=r.get::<_,Option<String>>(13)?{if let Ok(p)=serde_json::from_str::<Value>(&raw){for key in ["prompt","lyrics"]{if let Some(x)=p[key].as_str().filter(|x|!x.is_empty()){v[key]=json!(x);}}}}
+            Ok(v)
+        }).map_err(internal)?.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)?;
+        Ok(json!(rows))
+    }).await.map(Json)
+}
+fn valid_peaks(v:&Value)->bool{
+    v.as_array().is_some_and(|channels| !channels.is_empty() && channels.len()<=4 && channels.iter().all(|c|c.as_array().is_some_and(|samples|samples.len()==2048 && samples.iter().all(|x|x.as_f64().is_some_and(|n|n.is_finite()&&(-1.0..=1.0).contains(&n))))))
+}
+pub async fn put_peaks(State(s):State<AppState>,Path((p,a)):Path<(String,String)>,Json(body):Json<Value>)->ResultJson{
+    let peaks=&body["peaks"];
+    if !valid_peaks(peaks){return Err(err(StatusCode::BAD_REQUEST,"Those peaks are not usable"));}
+    let raw=peaks.to_string();
+    run(s,move|db|{one_asset(db,&p,&a)?;db.execute("UPDATE assets SET peaks=? WHERE project_id=? AND id=?",params![raw,p,a]).map_err(internal)?;one_asset(db,&p,&a)}).await.map(Json)
+}
+fn safe_id(id:&str)->bool{Uuid::parse_str(id).is_ok() && id.len()==36}
+pub async fn audio(State(s):State<AppState>,Path((p,a)):Path<(String,String)>,request:axum::extract::Request)->Result<axum::response::Response,Error>{
+    use tower::ServiceExt;
+    use axum::response::IntoResponse;
+    if !safe_id(&p)||!safe_id(&a){return Err(missing());}
+    let root=s.database.parent().ok_or_else(missing)?.join("projects");
+    let asset=run(s,move|db|one_asset(db,&p,&a)).await?;
+    let format=asset["format"].as_str().filter(|f|matches!(*f,"wav"|"flac"|"mp3"|"m4a")).ok_or_else(missing)?;
+    let path=root.join(asset["projectId"].as_str().ok_or_else(missing)?).join(format!("{}.{}",asset["id"].as_str().ok_or_else(missing)?,format));
+    let canonical_root=tokio::fs::canonicalize(&root).await.map_err(|_|missing())?;
+    let canonical_path=tokio::fs::canonicalize(&path).await.map_err(|_|missing())?;
+    if !canonical_path.starts_with(canonical_root){return Err(missing());}
+    let mime=match format{"wav"=>"audio/wav","flac"=>"audio/flac","mp3"=>"audio/mpeg",_=>"audio/mp4"};
+    let response=tower_http::services::ServeFile::new(canonical_path).oneshot(request).await.map_err(internal)?;
+    let mut response=response.into_response();
+    if response.status().is_success(){response.headers_mut().insert(axum::http::header::CONTENT_TYPE,axum::http::HeaderValue::from_static(mime));}
+    Ok(response)
+}
+#[cfg(test)]
+mod audio_tests{
+    use super::*;
+    #[test]
+    fn waveform_validation(){
+        assert!(valid_peaks(&json!([vec![0.5;2048]])));
+        assert!(!valid_peaks(&json!([vec![2.0;2048]])));
+        assert!(!valid_peaks(&json!([])));
+    }
+    #[test]
+    fn path_validation(){assert!(!safe_id("../outside"));assert!(safe_id(&Uuid::new_v4().to_string()));}
+}
