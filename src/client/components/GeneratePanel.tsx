@@ -470,6 +470,18 @@ export function GeneratePanel({
         </label>
       </div>
 
+      {chosenModel === 'rust-ace-step-turbo' && (
+        <p className="text-sm text-ink-muted">
+          Add your lyrics with [Verse] and [Chorus] sections and describe the voice in the prompt.
+          Leave lyrics blank for an instrumental. Try 5 seconds first on CPU. A full song can take a long time.
+        </p>
+      )}
+      {chosenModel === 'rust-musicgen-small' && (
+        <p className="text-sm text-ink-muted">
+          MusicGen runs locally and creates a 1–30 second instrumental clip.
+          Its weights are licensed for noncommercial use only. CPU generation can take several minutes.
+        </p>
+      )}
       <p className="-mt-2 text-xs text-ink-faint">
         {describeEstimate(chosenModel ? estimateSeconds(jobs, task.id, chosenModel) : undefined)}
       </p>

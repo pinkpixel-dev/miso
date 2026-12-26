@@ -13,11 +13,8 @@ import { MidiRow } from './MidiRow.tsx';
  * control on it, so putting a take in the URL would say the page is about that
  * take when it is not.
  *
- * Only WAV takes are offered. The source has a second of silence put in front
- * of it before the model sees it, which means decoding it, and Miso has no
- * decoder on the service side for anything else. The worker refuses the rest
- * with the same explanation, so this keeps the refusal off screen instead of
- * letting somebody queue a job that cannot run.
+ * The Rust service advertises its built-in pitch detector on the MIDI
+ * task. Keep the existing MuScriptor path on servers without that option.
  */
 export function Transcriptions({
   task,
@@ -47,7 +44,11 @@ export function Transcriptions({
   const byId = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
 
   const chosen = sources.find((asset) => asset.id === assetId) ?? sources[0];
-  const model = packages[0];
+  const local = task?.packageIds.includes('rust-yin');
+  const [engine, setEngine] = useState('rust-yin');
+  const modelId = local
+    ? packages.find((pkg) => pkg.id === engine)?.id ?? 'rust-yin'
+    : packages[0]?.id;
 
   return (
     <Panel
@@ -55,7 +56,7 @@ export function Transcriptions({
       description="Reads the notes out of a take and writes a MIDI file you can open anywhere."
     >
       <div className="flex flex-col gap-5">
-        {!task || packages.length === 0 ? (
+        {!task || !modelId ? (
           <p className="text-sm text-ink-muted">
             No transcription model is installed. Install MuScriptor on the Models page and it
             will appear here.
@@ -83,16 +84,37 @@ export function Transcriptions({
               </select>
             </label>
 
+            {local && packages.length > 0 ? (
+              <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className="text-xs font-medium text-ink-faint">Transcription engine</span>
+                <select
+                  value={modelId}
+                  onChange={(event) => setEngine(event.target.value)}
+                  className="min-h-9 w-full rounded-md border border-line bg-surface px-2.5 text-sm text-ink"
+                >
+                  <option value="rust-yin">Local Rust · single melody</option>
+                  {packages.map((pkg) => (
+                    <option key={pkg.id} value={pkg.id}>{pkg.label} · backend</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <Button
               variant="primary"
               busy={busy}
-              disabled={!chosen || !model}
+              disabled={!chosen}
               onClick={() => {
-                if (chosen && model) onSubmit(model.id, chosen.id);
+                if (chosen) onSubmit(modelId, chosen.id);
               }}
             >
               Transcribe
             </Button>
+            {modelId === 'rust-yin' ? (
+              <p className="w-full text-sm text-ink-muted">
+                Rust reads the WAV locally. Use a clear recording with one note at a time.
+                Chords and overlapping instruments can produce incorrect notes.
+              </p>
+            ) : null}
           </div>
         )}
 

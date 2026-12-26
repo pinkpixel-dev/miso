@@ -1,0 +1,109 @@
+{
+  "id": "generate.acestep",
+  "guidedPrompt": true,
+  "label": "ACE-Step 1.5 Turbo · Rust",
+  "shortLabel": "ACE-Step Rust",
+  "summary": "Create a song with your lyrics and vocals or an instrumental locally in Rust.",
+  "families": [
+    "ace_step"
+  ],
+  "vocals": "both",
+  "packageIds": [
+    "rust-ace-step-turbo"
+  ],
+  "inputRoles": [],
+  "fields": [
+    {
+      "name": "prompt",
+      "label": "Prompt",
+      "kind": "text",
+      "required": true,
+      "help": "Describe the music: genre, mood, instruments, and the kind of vocal."
+    },
+    {
+      "name": "lyrics",
+      "label": "Lyrics",
+      "kind": "lyrics",
+      "required": false,
+      "help": "Leave this empty for an instrumental."
+    },
+    {
+      "name": "durationSeconds",
+      "label": "Length in seconds",
+      "kind": "number",
+      "required": false,
+      "min": 5,
+      "max": 300,
+      "step": 1,
+      "default": 180,
+      "help": "5–300 seconds. Try a short preview before generating a full-length song."
+    },
+    {
+      "name": "bpm",
+      "label": "Tempo in BPM",
+      "kind": "number",
+      "required": false,
+      "min": 40,
+      "max": 220,
+      "step": 1,
+      "help": "Leave this empty and the model picks a tempo to suit the prompt."
+    },
+    {
+      "name": "keyscale",
+      "label": "Key",
+      "kind": "text",
+      "required": false,
+      "help": "For example C major or A minor. Empty lets the model choose."
+    },
+    {
+      "name": "language",
+      "label": "Vocal language",
+      "kind": "text",
+      "default": "en",
+      "required": false,
+      "help": "Use a language code such as en, fr or es for your lyrics."
+    },
+    {
+      "name": "timesignature",
+      "label": "Time signature",
+      "kind": "choice",
+      "advanced": true,
+      "required": false,
+      "values": [
+        {
+          "value": "N/A",
+          "label": "Automatic"
+        },
+        {
+          "value": "2",
+          "label": "2/4"
+        },
+        {
+          "value": "3",
+          "label": "3/4"
+        },
+        {
+          "value": "4",
+          "label": "4/4"
+        },
+        {
+          "value": "6",
+          "label": "6/8"
+        }
+      ],
+      "default": "N/A",
+      "help": "Preferred meter for the song."
+    },
+    {
+      "name": "seed",
+      "label": "Seed",
+      "kind": "number",
+      "required": false,
+      "min": 0,
+      "max": 4294967295,
+      "step": 1,
+      "help": "Leave blank for a random seed saved with the take.",
+      "advanced": true
+    }
+  ]
+}

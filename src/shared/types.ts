@@ -146,6 +146,8 @@ export interface CatalogPackage {
    * says the state is unknown, rather than claiming the package is absent.
    */
   installed: boolean;
+  /** A local checkpoint is missing one or more required files. */
+  partial?: boolean;
   /** Present only while Miso has a record of installing this package. */
   install?: InstallProgress;
 }
@@ -258,6 +260,8 @@ export interface CleanPartialsResult {
 }
 
 export interface Catalog {
+  localDevice?: string;
+  cudaCompiled?: boolean;
   families: CatalogFamily[];
   live: 'ready' | 'scanning' | 'unavailable';
   unavailableReason?: 'management_disabled' | 'unreachable' | 'error';
@@ -376,7 +380,8 @@ export type ModelStorage =
 export interface StorageUsage {
   totalBytes: number;
   projects: Project[];
-  /** Weights live on the backend, not in Miso's data directory. */
+  /** Weights on the Rust service, separate from any remote packages. */
+  localModelBytes?: number;
   models: ModelStorage;
 }
 
@@ -428,6 +433,8 @@ export type VocalMode = 'female' | 'male' | 'duet' | 'instrumental';
 
 /** One queued or finished piece of work. */
 export interface Job {
+  /** Local MusicGen token generation progress. Audio rendering follows. */
+  decodedPercent?: number;
   id: string;
   projectId: string;
   /** Registry task id, for example generate.text2music. */

@@ -1,0 +1,51 @@
+name: Rust foundation
+on:
+  push:
+    paths: &inputs
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+      - "src/server/db/migrations/**"
+      - "src/server/library/fixtures/**"
+      - "src/server/audiocpp/fixtures/**"
+      - "src/client/**"
+      - "src/server/tasks/**"
+      - "src/server/catalog/**"
+  pull_request:
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: node --import tsx rust/registry/export.mjs
+      - run: git diff --exit-code -- rust/registry
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: CUDA_COMPUTE_CAP=86 docker compose -f rust/compose.yaml -f rust/compose.cuda.yaml config --quiet
+      - run: docker compose -f rust/compose.yaml up --build -d
+      - run: curl --retry 10 --retry-connrefused --fail http://127.0.0.1:5172/api/health
+      - run: curl --fail http://127.0.0.1:5172/library | grep 'id="root"'
+      - if: always()
+        run: docker compose -f rust/compose.yaml down

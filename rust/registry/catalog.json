@@ -1,0 +1,447 @@
+{
+  "families": [
+    {
+      "id": "ace_step",
+      "family": "ace_step",
+      "displayName": "ACE-Step",
+      "summary": "Open-source ACE-Step 1.5 music generation model for text-to-music and lyrics-to-song workflows across 50+ languages, with editing routes such as cover generation, repainting, continuation, stem extraction, and vocal-to-BGM conversion.",
+      "tasks": [
+        "music",
+        "edit"
+      ],
+      "languages": [
+        "50+ languages"
+      ],
+      "packages": [
+        {
+          "id": "ace_step_turbo_bf16",
+          "label": "ACE-Step 1.5 Turbo BF16 GGUF",
+          "precision": "bf16",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "ace_step_turbo_q8_0",
+          "label": "ACE-Step 1.5 Turbo Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "ace_step_base_q8_0",
+          "label": "ACE-Step 1.5 Base Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "ace_step_base_bf16",
+          "label": "ACE-Step 1.5 Base BF16 GGUF",
+          "precision": "bf16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "ace_step_xl_turbo_bf16",
+          "label": "ACE-Step 1.5 XL Turbo BF16 GGUF",
+          "precision": "bf16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "ace_step_xl_sft_bf16",
+          "label": "ACE-Step 1.5 XL SFT BF16 GGUF",
+          "precision": "bf16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "ace_step_xl_turbo_q8dit",
+          "label": "ACE-Step 1.5 XL Turbo Q8_0 DiT GGUF (BF16 planner)",
+          "precision": "q8_0",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "ace_step_xl_sft_q8dit",
+          "label": "ACE-Step 1.5 XL SFT Q8_0 DiT GGUF (BF16 planner)",
+          "precision": "q8_0",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "bs_roformer",
+      "family": "bs_roformer",
+      "displayName": "BS-RoFormer",
+      "summary": "Band-Split RoFormer music source-separation model that estimates vocals from explicit non-overlapping frequency bands and derives accompaniment from the input mixture.",
+      "tasks": [
+        "sep"
+      ],
+      "languages": [
+        "language_agnostic"
+      ],
+      "packages": [
+        {
+          "id": "bs_roformer_q8_0",
+          "label": "BS-RoFormer ep368 Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": true,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "heartmula",
+      "family": "heartmula",
+      "displayName": "HeartMuLa",
+      "summary": "Open-source music foundation model for generating complete songs from text, lyric prompts, and style tags, with controllable song structure and broad multilingual lyric conditioning.",
+      "tasks": [
+        "music"
+      ],
+      "languages": [
+        "multilingual"
+      ],
+      "packages": [
+        {
+          "id": "heartmula_q8_0",
+          "label": "HeartMuLa Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "heartmula_f16",
+          "label": "HeartMuLa F16 GGUF",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "htdemucs",
+      "family": "htdemucs",
+      "displayName": "HTDemucs",
+      "summary": "Hybrid Transformer Demucs music source-separation model that combines waveform and spectrogram processing with Transformer layers to split mixtures into vocals, drums, bass, and accompaniment.",
+      "tasks": [
+        "sep"
+      ],
+      "languages": [
+        "language_agnostic"
+      ],
+      "packages": [
+        {
+          "id": "htdemucs_q8_0",
+          "label": "HTDemucs Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "htdemucs_f16",
+          "label": "HTDemucs F16 GGUF",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "mel_band_roformer",
+      "family": "mel_band_roformer",
+      "displayName": "Mel-Band RoFormer",
+      "summary": "Music source-separation model that uses mel-scaled overlapping frequency bands and RoFormer attention to estimate stems such as vocals, drums, and accompaniment.",
+      "tasks": [
+        "sep"
+      ],
+      "languages": [
+        "language_agnostic"
+      ],
+      "packages": [
+        {
+          "id": "mel_band_roformer_q8_0",
+          "label": "Mel-Band RoFormer Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "mel_band_roformer_f16",
+          "label": "Mel-Band RoFormer F16 GGUF",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "mel_band_roformer_safetensors",
+          "label": "Mel RoFormer Safetensors",
+          "precision": "native",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "minimax_music3",
+      "family": "minimax_music3",
+      "displayName": "MiniMax Music 3",
+      "summary": "MiniMax Music 3 text-to-music generation with lyrics conditioning.",
+      "tasks": [
+        "music"
+      ],
+      "languages": [
+        "auto"
+      ],
+      "packages": [
+        {
+          "id": "minimax_music3_q4_0",
+          "label": "MiniMax Music 3 Q4_0 GGUF",
+          "precision": "q4_0",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "minimax_music3_q8_0",
+          "label": "MiniMax Music 3 Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "minimax_music3_bf16",
+          "label": "MiniMax Music 3 BF16 GGUF",
+          "precision": "bf16",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "muscriptor",
+      "family": "muscriptor",
+      "displayName": "MuScriptor",
+      "summary": "MuScriptor is an audio-to-symbolic model that converts music audio into symbolic note events or MIDI files, with instrument constraints, sampling, beam search, batch chunk decoding, and streaming final-result output.",
+      "tasks": [
+        "midi"
+      ],
+      "languages": [
+        "music"
+      ],
+      "packages": [
+        {
+          "id": "muscriptor_small_f32",
+          "label": "MuScriptor Small F32 GGUF",
+          "precision": "f32",
+          "recommended": true,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "rvc",
+      "family": "rvc",
+      "displayName": "RVC",
+      "summary": "RVC is an offline retrieval-based voice conversion family packaged for audio.cpp with native HuBERT content features, RMVPE pitch extraction, optional IVF retrieval blending, packaged v1/v2 voices, and support for user-supplied RVC checkpoints.",
+      "tasks": [
+        "vc"
+      ],
+      "languages": [
+        "language_agnostic"
+      ],
+      "packages": [
+        {
+          "id": "rvc_f16",
+          "label": "RVC F16 GGUF",
+          "precision": "f16",
+          "recommended": true,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "stable_audio",
+      "family": "stable_audio",
+      "displayName": "Stable Audio 3",
+      "summary": "Stability AI generative audio model family for text-to-music, sound effects, audio-to-audio editing, inpainting, continuation, variable-length generation, and LoRA personalization.",
+      "tasks": [
+        "music",
+        "edit"
+      ],
+      "languages": [
+        "en"
+      ],
+      "packages": [
+        {
+          "id": "stable_audio_3_medium_q8_0",
+          "label": "Stable Audio 3 Medium Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "stable_audio_3_medium_f16",
+          "label": "Stable Audio 3 Medium F16 GGUF",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "stable_audio_3_small_music_q8_0",
+          "label": "Stable Audio 3 Small Music Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "stable_audio_3_small_music_f16",
+          "label": "Stable Audio 3 Small Music F16 GGUF",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "stable_audio_3_medium_safetensors",
+          "label": "Stable Audio 3 Medium Safetensors",
+          "precision": "native",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "stable_audio_3_small_music_safetensors",
+          "label": "Stable Audio 3 Small Music Safetensors",
+          "precision": "native",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "stable_audio:sfx",
+      "family": "stable_audio",
+      "displayName": "Stable Audio 3 SFX",
+      "summary": "The sound effect packages of Stable Audio 3, listed on their own so they are easy to find.",
+      "tasks": [
+        "sfx"
+      ],
+      "languages": [
+        "en"
+      ],
+      "packages": [
+        {
+          "id": "stable_audio_3_small_sfx_q8_0",
+          "label": "Stable Audio 3 Small SFX Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "stable_audio_3_small_sfx_f16",
+          "label": "Stable Audio 3 Small SFX F16 GGUF",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "stable_audio_3_small_sfx_safetensors",
+          "label": "Stable Audio 3 Small SFX Safetensors",
+          "precision": "native",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "vevo2",
+      "family": "vevo2",
+      "displayName": "Vevo2",
+      "summary": "Unified controllable framework for English and Chinese speech and singing voice generation, voice conversion, and editing, with tokenizers that disentangle content, prosody, melody, style, and timbre.",
+      "tasks": [
+        "tts",
+        "music",
+        "vc",
+        "edit",
+        "svc",
+        "s2s"
+      ],
+      "languages": [
+        "en",
+        "zh"
+      ],
+      "packages": [
+        {
+          "id": "vevo2_q8_0",
+          "label": "Vevo2 Q8_0 GGUF",
+          "precision": "q8_0",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "vevo2_f16",
+          "label": "Vevo2 F16 GGUF",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "vevo2_orig",
+          "label": "Vevo2 Original-Dtype GGUF",
+          "precision": "orig",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    },
+    {
+      "id": "yue2",
+      "family": "yue2",
+      "displayName": "YuE2",
+      "summary": "YuE2 music generation model with symbolic ABC planning, semantic codec generation, NAR acoustic flow synthesis, and Oobleck VAE decode.",
+      "tasks": [
+        "music"
+      ],
+      "languages": [
+        "en"
+      ],
+      "packages": [
+        {
+          "id": "yue2_main_q8_0",
+          "label": "Yue2 3B Main Q8_0",
+          "precision": "q8_0",
+          "recommended": true,
+          "installed": false
+        },
+        {
+          "id": "yue2_main_bf16",
+          "label": "Yue2 3B Main BF16",
+          "precision": "bf16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "yue2_main_q4_0",
+          "label": "Yue2 3B Main Q4_0",
+          "precision": "q4_0",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "yue2_vae_f16",
+          "label": "Yue2 VAE F16",
+          "precision": "f16",
+          "recommended": false,
+          "installed": false
+        },
+        {
+          "id": "yue2_vae_f32",
+          "label": "Yue2 VAE F32",
+          "precision": "f32",
+          "recommended": false,
+          "installed": false
+        }
+      ]
+    }
+  ],
+  "specVersion": "9ba884179826c3b33dd305185b5f94c79175a03d"
+}

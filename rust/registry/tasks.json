@@ -1,0 +1,1074 @@
+[
+  {
+    "id": "generate.text2music",
+    "guidedPrompt": true,
+    "label": "ACE-Step 1.5",
+    "shortLabel": "ACE-Step",
+    "summary": "Writes a new track from a prompt, with optional lyrics.",
+    "families": [
+      "ace_step"
+    ],
+    "vocals": "both",
+    "packageIds": [
+      "ace_step_turbo_q8_0",
+      "ace_step_turbo_bf16",
+      "ace_step_base_q8_0",
+      "ace_step_base_bf16",
+      "ace_step_xl_turbo_bf16",
+      "ace_step_xl_sft_bf16",
+      "ace_step_xl_turbo_q8dit",
+      "ace_step_xl_sft_q8dit"
+    ],
+    "inputRoles": [],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": true,
+        "help": "Describe the music: genre, mood, instruments, and the kind of vocal."
+      },
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": false,
+        "help": "Leave this empty for an instrumental."
+      },
+      {
+        "name": "durationSeconds",
+        "label": "Length in seconds",
+        "kind": "number",
+        "required": false,
+        "min": 5,
+        "max": 300,
+        "step": 5,
+        "default": 180,
+        "help": "Three minutes by default, which is a song. Generation time scales with this."
+      },
+      {
+        "name": "bpm",
+        "label": "Tempo in BPM",
+        "kind": "number",
+        "required": false,
+        "min": 40,
+        "max": 220,
+        "step": 1,
+        "help": "Leave this empty and the model picks a tempo to suit the prompt."
+      },
+      {
+        "name": "keyscale",
+        "label": "Key",
+        "kind": "text",
+        "required": false,
+        "help": "For example C major or A minor. Empty lets the model choose."
+      },
+      {
+        "name": "negativePrompt",
+        "label": "Negative prompt",
+        "kind": "text",
+        "required": false,
+        "advanced": true,
+        "help": "What to keep out of the track, such as distorted vocals or crowd noise."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 8,
+        "advanced": true,
+        "help": "More steps take longer and change the result more than they improve it."
+      },
+      {
+        "name": "guidanceScale",
+        "label": "Guidance",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "default": 1,
+        "advanced": true,
+        "help": "How closely the model follows the prompt."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "Leave this empty for a different result every time."
+      }
+    ]
+  },
+  {
+    "id": "generate.minimax",
+    "guidedPrompt": true,
+    "label": "MiniMax Music 3",
+    "shortLabel": "MiniMax",
+    "summary": "Writes a track from a production caption and tagged lyrics.",
+    "families": [
+      "minimax_music3"
+    ],
+    "vocals": "required",
+    "packageIds": [
+      "minimax_music3_q4_0",
+      "minimax_music3_q8_0",
+      "minimax_music3_bf16"
+    ],
+    "inputRoles": [],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": true,
+        "help": "A production caption: the genre, the instruments, the voice, and how it was recorded."
+      },
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": false,
+        "help": "Section tags such as [verse] and [chorus] are read by this model."
+      },
+      {
+        "name": "durationSeconds",
+        "label": "Length in seconds",
+        "kind": "number",
+        "required": false,
+        "min": 5,
+        "max": 300,
+        "step": 5,
+        "default": 120,
+        "help": "A budget rather than an exact length. Raising it also raises video memory use."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 30,
+        "advanced": true,
+        "help": "Flow matching steps per chunk."
+      },
+      {
+        "name": "guidanceScale",
+        "label": "Guidance",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "default": 1.7,
+        "advanced": true,
+        "help": "How closely the flow transformer follows the caption."
+      },
+      {
+        "name": "arGuidanceScale",
+        "label": "Semantic guidance",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "default": 1.5,
+        "advanced": true,
+        "help": "Guidance for the autoregressive stage, which decides the structure."
+      },
+      {
+        "name": "topK",
+        "label": "Top K",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 1000,
+        "step": 1,
+        "advanced": true,
+        "help": "How many candidates each sampled token chooses between."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "Leave this empty for a different result every time."
+      }
+    ]
+  },
+  {
+    "id": "generate.heartmula",
+    "guidedPrompt": true,
+    "label": "HeartMuLa",
+    "shortLabel": "HeartMuLa",
+    "summary": "Writes a track from lyrics and a list of style tags.",
+    "families": [
+      "heartmula"
+    ],
+    "vocals": "both",
+    "packageIds": [
+      "heartmula_q8_0",
+      "heartmula_f16"
+    ],
+    "inputRoles": [],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": true,
+        "help": "A short description of the song. The detail goes in the tags below."
+      },
+      {
+        "name": "tags",
+        "label": "Tags",
+        "kind": "text",
+        "required": true,
+        "help": "Comma separated: genre, mood, instruments, tempo, and the voice. For example pop, bright, drums, female vocal."
+      },
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": false,
+        "help": "Leave this empty for an instrumental."
+      },
+      {
+        "name": "durationSeconds",
+        "label": "Length in seconds",
+        "kind": "number",
+        "required": false,
+        "min": 5,
+        "max": 300,
+        "step": 5,
+        "default": 120,
+        "help": "The longest the track will run. Generation time scales with it."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 10,
+        "advanced": true,
+        "help": "Solver steps for the codec that turns tokens back into audio."
+      },
+      {
+        "name": "guidanceScale",
+        "label": "Guidance",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "default": 1.5,
+        "advanced": true,
+        "help": "How closely the model follows the prompt and the tags."
+      },
+      {
+        "name": "temperature",
+        "label": "Temperature",
+        "kind": "number",
+        "required": false,
+        "min": 0.1,
+        "max": 4,
+        "step": 0.1,
+        "default": 1,
+        "advanced": true,
+        "help": "Higher wanders further from the obvious choice."
+      },
+      {
+        "name": "topK",
+        "label": "Top K",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 1000,
+        "step": 1,
+        "default": 50,
+        "advanced": true,
+        "help": "How many candidates each sampled token chooses between."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "Leave this empty for a different result every time."
+      }
+    ]
+  },
+  {
+    "id": "generate.yue2",
+    "guidedPrompt": true,
+    "label": "YuE2",
+    "shortLabel": "YuE2",
+    "summary": "Writes a full song from lyrics and a style, and can hand back the score it planned. 48 kHz stereo.",
+    "families": [
+      "yue2"
+    ],
+    "vocals": "required",
+    "packageIds": [
+      "yue2_main_q8_0",
+      "yue2_main_bf16",
+      "yue2_main_q4_0"
+    ],
+    "inputRoles": [],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Style",
+        "kind": "text",
+        "required": true,
+        "help": "Genre, instruments, voice and production. For example: English, indie pop, bright acoustic guitar, soft drums, warm lead vocal."
+      },
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": true,
+        "help": "Use [Verse] and [Chorus] section tags. The song follows the structure you give it."
+      },
+      {
+        "name": "cot",
+        "label": "Planning",
+        "kind": "choice",
+        "required": false,
+        "default": "full",
+        "values": [
+          {
+            "value": "full",
+            "label": "Melody and chords"
+          },
+          {
+            "value": "melody",
+            "label": "Melody only"
+          },
+          {
+            "value": "off",
+            "label": "None"
+          }
+        ],
+        "help": "Whether it writes a score before the music. Planning gives you the score to download and costs about half again in time."
+      },
+      {
+        "name": "abc",
+        "label": "Score",
+        "kind": "score",
+        "required": false,
+        "help": "An ABC score for it to follow, instead of planning its own. The song lasts as long as the score, so bring the whole tune. Leave it empty to let YuE2 write the melody."
+      },
+      {
+        "name": "maxTokens",
+        "label": "Length limit",
+        "kind": "number",
+        "required": false,
+        "min": 200,
+        "max": 9000,
+        "step": 100,
+        "default": 9000,
+        "help": "The ceiling on how long the song runs, not a target. There is no length in seconds: YuE2 ends the song when it is done, and this only stops a runaway. Lower it to cut songs short on purpose."
+      },
+      {
+        "name": "guidanceScale",
+        "label": "Guidance",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "advanced": true,
+        "help": "How closely it follows the style. Left empty it uses the route default, which is 1.0 with planning and 1.01 without."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 8,
+        "advanced": true,
+        "help": "Solver steps for the stage that turns tokens into audio."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "default": 1234,
+        "advanced": true,
+        "help": "The same seed and the same words give the same song."
+      }
+    ]
+  },
+  {
+    "id": "generate.stableaudio",
+    "guidedPrompt": true,
+    "label": "Stable Audio 3",
+    "shortLabel": "Stable Audio",
+    "summary": "Writes an instrumental track from a description of the sound.",
+    "families": [
+      "stable_audio"
+    ],
+    "vocals": "never",
+    "packageIds": [
+      "stable_audio_3_medium_q8_0",
+      "stable_audio_3_medium_f16",
+      "stable_audio_3_small_music_q8_0",
+      "stable_audio_3_small_music_f16",
+      "stable_audio_3_medium_safetensors",
+      "stable_audio_3_small_music_safetensors"
+    ],
+    "inputRoles": [],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": true,
+        "help": "Describe the instruments, the genre, and the texture of the recording."
+      },
+      {
+        "name": "durationSeconds",
+        "label": "Length in seconds",
+        "kind": "number",
+        "required": false,
+        "min": 5,
+        "max": 300,
+        "step": 5,
+        "default": 120,
+        "help": "Generation time scales with this."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 8,
+        "advanced": true,
+        "help": "More steps take longer and change the result more than they improve it."
+      },
+      {
+        "name": "guidanceScale",
+        "label": "Guidance",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "default": 1,
+        "advanced": true,
+        "help": "How closely the model follows the prompt."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "Leave this empty for a different result every time."
+      }
+    ]
+  },
+  {
+    "id": "generate.sfx",
+    "guidedPrompt": false,
+    "surface": "sound",
+    "label": "Make a sound effect",
+    "shortLabel": "Sound effects",
+    "summary": "Writes a short sound from a description of what happens.",
+    "families": [
+      "stable_audio"
+    ],
+    "vocals": "never",
+    "packageIds": [
+      "stable_audio_3_small_sfx_q8_0",
+      "stable_audio_3_small_sfx_f16",
+      "stable_audio_3_small_sfx_safetensors"
+    ],
+    "inputRoles": [],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": true,
+        "help": "Describe the sound as an event: what makes it, and what happens to it."
+      },
+      {
+        "name": "durationSeconds",
+        "label": "Length in seconds",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 60,
+        "step": 1,
+        "default": 6,
+        "help": "Long enough for the sound to finish. Most effects need only a few seconds."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 8,
+        "advanced": true,
+        "help": "More steps take longer and change the result more than they improve it."
+      },
+      {
+        "name": "guidanceScale",
+        "label": "Guidance",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 20,
+        "step": 0.1,
+        "default": 1,
+        "advanced": true,
+        "help": "How closely the model follows the prompt."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "Leave this empty for a different result every time."
+      }
+    ]
+  },
+  {
+    "id": "remix.repaint",
+    "guidedPrompt": true,
+    "label": "Repaint a section",
+    "shortLabel": "Repaints",
+    "summary": "Replaces the part of a take you select, and leaves the rest alone.",
+    "families": [
+      "ace_step"
+    ],
+    "vocals": "both",
+    "packageIds": [
+      "ace_step_turbo_q8_0",
+      "ace_step_turbo_bf16",
+      "ace_step_base_q8_0",
+      "ace_step_base_bf16",
+      "ace_step_xl_turbo_bf16",
+      "ace_step_xl_sft_bf16",
+      "ace_step_xl_turbo_q8dit",
+      "ace_step_xl_sft_q8dit"
+    ],
+    "inputRoles": [
+      "source"
+    ],
+    "fields": [
+      {
+        "name": "regionStart",
+        "label": "Region start in seconds",
+        "kind": "number",
+        "required": true,
+        "min": 0,
+        "max": 3600,
+        "step": 0.1,
+        "help": "Set by dragging on the waveform, or typed here."
+      },
+      {
+        "name": "regionEnd",
+        "label": "Region end in seconds",
+        "kind": "number",
+        "required": true,
+        "min": 0,
+        "max": 3600,
+        "step": 0.1,
+        "help": "Has to land after the start, and inside the track."
+      },
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": false,
+        "help": "The words this section should sing. It follows them on some runs and not others, and without them it does not keep the words that were there. Give it the lyrics for the part you are replacing, and expect to try a few seeds."
+      },
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": false,
+        "help": "A nudge rather than an instruction. This route rebuilds the section from the music around it, so the prompt changes the result without deciding what you get."
+      },
+      {
+        "name": "strength",
+        "label": "Strength",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "default": 0.5,
+        "help": "Low nudges what is already there. High replaces it."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 8,
+        "advanced": true,
+        "help": "More steps take longer and change the result more than they improve it."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "A repaint repeats exactly for the same seed, so this is how a good one is kept."
+      }
+    ]
+  },
+  {
+    "id": "remix.cover",
+    "guidedPrompt": true,
+    "label": "Cover a take",
+    "shortLabel": "Covers",
+    "summary": "Performs a take again in a style you describe, keeping its structure and length. A long take may not fit in video memory.",
+    "families": [
+      "ace_step"
+    ],
+    "vocals": "both",
+    "packageIds": [
+      "ace_step_turbo_q8_0",
+      "ace_step_turbo_bf16",
+      "ace_step_base_q8_0",
+      "ace_step_base_bf16",
+      "ace_step_xl_turbo_bf16",
+      "ace_step_xl_sft_bf16",
+      "ace_step_xl_turbo_q8dit",
+      "ace_step_xl_sft_q8dit"
+    ],
+    "inputRoles": [
+      "source"
+    ],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": true,
+        "help": "What the cover should sound like: the genre, the instruments, and the kind of voice. This route follows it closely."
+      },
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": false,
+        "help": "The words this cover should sing. Leave it empty and the cover comes back instrumental: this route does not read the words out of the take you gave it."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 8,
+        "advanced": true,
+        "help": "More steps take longer and change the result more than they improve it."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "A cover repeats exactly for the same seed, so this is how a good one is kept."
+      }
+    ]
+  },
+  {
+    "id": "remix.covernofsq",
+    "guidedPrompt": true,
+    "label": "Light cover",
+    "shortLabel": "Light covers",
+    "summary": "The same idea as a cover, but it stays much closer to the original recording. A long take may not fit in video memory, the same as a cover.",
+    "families": [
+      "ace_step"
+    ],
+    "vocals": "both",
+    "packageIds": [
+      "ace_step_turbo_q8_0",
+      "ace_step_turbo_bf16",
+      "ace_step_base_q8_0",
+      "ace_step_base_bf16",
+      "ace_step_xl_turbo_bf16",
+      "ace_step_xl_sft_bf16",
+      "ace_step_xl_turbo_q8dit",
+      "ace_step_xl_sft_q8dit"
+    ],
+    "inputRoles": [
+      "source"
+    ],
+    "fields": [
+      {
+        "name": "prompt",
+        "label": "Prompt",
+        "kind": "text",
+        "required": true,
+        "help": "What the cover should sound like: the genre, the instruments, and the kind of voice. This route follows it closely."
+      },
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": false,
+        "help": "The words this cover should sing. Leave it empty and the cover comes back instrumental: this route does not read the words out of the take you gave it."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 8,
+        "advanced": true,
+        "help": "More steps take longer and change the result more than they improve it."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "A cover repeats exactly for the same seed, so this is how a good one is kept."
+      }
+    ]
+  },
+  {
+    "id": "stems.separate",
+    "guidedPrompt": true,
+    "label": "Split into stems",
+    "shortLabel": "Stems",
+    "summary": "Separates a take into vocals and backing, or into four parts.",
+    "families": [
+      "htdemucs",
+      "mel_band_roformer",
+      "bs_roformer"
+    ],
+    "vocals": "both",
+    "packageIds": [
+      "bs_roformer_q8_0",
+      "htdemucs_q8_0",
+      "htdemucs_f16",
+      "mel_band_roformer_q8_0",
+      "mel_band_roformer_f16",
+      "mel_band_roformer_safetensors"
+    ],
+    "inputRoles": [
+      "source"
+    ],
+    "fields": []
+  },
+  {
+    "id": "voice.rvc",
+    "guidedPrompt": true,
+    "label": "Convert the voice",
+    "shortLabel": "Voices",
+    "summary": "Sings a vocal stem again in one of four packaged voices.",
+    "families": [
+      "rvc"
+    ],
+    "vocals": "required",
+    "packageIds": [
+      "rvc_f16"
+    ],
+    "inputRoles": [
+      "source"
+    ],
+    "fields": [
+      {
+        "name": "voiceId",
+        "label": "Voice",
+        "kind": "choice",
+        "required": false,
+        "default": "default",
+        "values": [
+          {
+            "value": "default",
+            "label": "Default"
+          },
+          {
+            "value": "manthos",
+            "label": "Manthos"
+          },
+          {
+            "value": "chocola",
+            "label": "Chocola"
+          },
+          {
+            "value": "fraise",
+            "label": "Fraise"
+          }
+        ],
+        "help": "The four voices that ship with the model. They sound different from each other."
+      },
+      {
+        "name": "semitoneShift",
+        "label": "Semitone shift",
+        "kind": "number",
+        "required": false,
+        "min": -24,
+        "max": 24,
+        "step": 1,
+        "default": 0,
+        "advanced": true,
+        "help": "Moves the pitch before the voice is applied. Twelve is an octave."
+      },
+      {
+        "name": "retrievalBlend",
+        "label": "Retrieval blend",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 1,
+        "step": 0.1,
+        "default": 0,
+        "advanced": true,
+        "help": "Mixes in features from the recordings the voice was built from. Subtle on the packaged voices. Zero turns it off."
+      },
+      {
+        "name": "pitchFilterRadius",
+        "label": "Pitch smoothing",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 7,
+        "step": 1,
+        "default": 3,
+        "advanced": true,
+        "help": "Median filter over the detected pitch. Above two it is on."
+      }
+    ]
+  },
+  {
+    "id": "voice.vevo2",
+    "guidedPrompt": true,
+    "label": "Sing it in another voice",
+    "shortLabel": "Voices",
+    "summary": "Sings a vocal stem again in the voice of any track you point it at. 24 kHz out.",
+    "families": [
+      "vevo2"
+    ],
+    "vocals": "required",
+    "packageIds": [
+      "vevo2_q8_0",
+      "vevo2_f16",
+      "vevo2_orig"
+    ],
+    "inputRoles": [
+      "source",
+      "voiceRef"
+    ],
+    "inputRoleLabels": {
+      "voiceRef": {
+        "label": "Voice to copy",
+        "help": "Any track in this project. A clean vocal of the singer you want works best, and a few seconds is enough."
+      }
+    },
+    "fields": [
+      {
+        "name": "semitoneShift",
+        "label": "Semitone shift",
+        "kind": "number",
+        "required": false,
+        "min": -24,
+        "max": 24,
+        "step": 1,
+        "default": 0,
+        "advanced": true,
+        "help": "Moves the source pitch before the voice is applied. Twelve is an octave. Zero lets the model work the shift out from the two voices."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 32,
+        "advanced": true,
+        "help": "Flow matching steps for the acoustic stage."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "The same seed and the same inputs give the same result. Leave it empty for a different take every run."
+      }
+    ]
+  },
+  {
+    "id": "generate.sing",
+    "guidedPrompt": false,
+    "label": "Sing lyrics in a voice",
+    "shortLabel": "Sung vocals",
+    "summary": "Sings your words in the voice of a track you pick. Give it a melody to follow, or let it write one. 24 kHz out.",
+    "families": [
+      "vevo2"
+    ],
+    "vocals": "required",
+    "packageIds": [
+      "vevo2_q8_0",
+      "vevo2_f16",
+      "vevo2_orig"
+    ],
+    "inputRoles": [
+      "voiceRef",
+      "prosodyRef"
+    ],
+    "inputRoleLabels": {
+      "voiceRef": {
+        "label": "Voice to sing in",
+        "help": "Any track in this project. A clean vocal works best, and a few seconds is enough."
+      },
+      "prosodyRef": {
+        "label": "Melody to follow (optional)",
+        "help": "A hummed or played tune for it to sing along to. Leave this empty and it writes its own melody from the words."
+      }
+    },
+    "optionalInputRoles": [
+      "prosodyRef"
+    ],
+    "fields": [
+      {
+        "name": "lyrics",
+        "label": "Lyrics",
+        "kind": "lyrics",
+        "required": true,
+        "help": "The words to sing. Length follows what you write when no melody is given."
+      },
+      {
+        "name": "maxTokens",
+        "label": "Length limit",
+        "kind": "number",
+        "required": false,
+        "min": 100,
+        "max": 4000,
+        "step": 100,
+        "default": 1500,
+        "help": "The ceiling on how long the singing can run. Raise it for a long lyric, lower it to stop early."
+      },
+      {
+        "name": "steps",
+        "label": "Steps",
+        "kind": "number",
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "step": 1,
+        "default": 32,
+        "advanced": true,
+        "help": "Flow matching steps for the acoustic stage."
+      },
+      {
+        "name": "temperature",
+        "label": "Temperature",
+        "kind": "number",
+        "required": false,
+        "min": 0.1,
+        "max": 4,
+        "step": 0.1,
+        "default": 1,
+        "advanced": true,
+        "help": "Higher wanders further from the obvious phrasing."
+      },
+      {
+        "name": "seed",
+        "label": "Seed",
+        "kind": "number",
+        "required": false,
+        "min": 0,
+        "max": 2147483647,
+        "step": 1,
+        "advanced": true,
+        "help": "The same seed and the same inputs give the same result. Leave it empty for a different take every run."
+      }
+    ]
+  },
+  {
+    "id": "analyze.midi",
+    "guidedPrompt": true,
+    "surface": "sound",
+    "label": "Transcribe to MIDI",
+    "shortLabel": "Transcriptions",
+    "summary": "Reads the notes out of a take and writes a MIDI file.",
+    "families": [
+      "muscriptor"
+    ],
+    "vocals": "both",
+    "packageIds": [
+      "muscriptor_small_f32"
+    ],
+    "inputRoles": [
+      "source"
+    ],
+    "fields": []
+  }
+]

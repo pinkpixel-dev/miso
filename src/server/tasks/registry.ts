@@ -1,3 +1,4 @@
+import type { StudioTask } from '../../shared/types.ts';
 import { findPackage, loadSpecs } from '../catalog/registry.ts';
 import { cover, coverNoFsq, repaint, text2music } from './acestep.ts';
 import { heartmula } from './heartmula.ts';
@@ -184,4 +185,23 @@ export function taskPackageIds(task: TaskDefinition): string[] {
     .flatMap((spec) => spec.packages)
     .map((pkg) => pkg.id)
     .filter((id) => task.acceptsPackage?.(id) ?? true);
+}
+
+/** Public task definitions shared by the HTTP route and the Rust snapshot. */
+export function studioTasks(): StudioTask[] {
+  return listTasks().map((task) => ({
+    id: task.id,
+    guidedPrompt: task.guidedPrompt ?? true,
+    surface: task.surface,
+    label: task.label,
+    shortLabel: task.shortLabel,
+    summary: task.summary,
+    families: familiesOf(task),
+    vocals: task.vocals,
+    packageIds: taskPackageIds(task),
+    inputRoles: task.inputRoles,
+    inputRoleLabels: task.inputRoleLabels,
+    optionalInputRoles: task.optionalInputRoles,
+    fields: task.fields,
+  }));
 }
