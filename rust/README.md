@@ -22,6 +22,8 @@ The local task `generate.acestep` requires model ID `rust-ace-step-turbo`. It ac
 
 The Rust worker runs Qwen3 caption encoding, separate lyric and timbre encoders, eight Turbo diffusion steps across the whole track and an Oobleck decoder. Attention runs in tiles. The decoder uses surrounding context for each section and discards the overlap. The worker reads BF16 weights a layer at a time and computes in F32. Use fast local storage. The model is read repeatedly during generation.
 
+If the words may run past the chosen duration, **Create** offers a longer take. The estimate counts explicit chorus repeats, allows four seconds per sung line or 72 words per minute (whichever needs more time) and adds 15 seconds for instrumental passages. This is a pacing suggestion. It never changes your duration automatically.
+
 **Lyric focus** under **Advanced options** adjusts how much the diffusion transformer attends to supplied lyric tokens. The default of 1 preserves the original attention balance for existing seeds. At 1.15 the lyric tokens have 15% more weight relative to the caption and timbre before normalization. A higher setting can change the arrangement or reduce clarity. Compare the same seed and duration when adjusting it. The control has no effect on instrumentals. A short installation test may end before the singer starts.
 
 ### Cover or repaint a WAV

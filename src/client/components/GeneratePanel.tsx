@@ -12,6 +12,7 @@ import type {
   StudioState,
   StudioTask,
 } from '../../shared/types.ts';
+import { lyricTiming } from '../lib/lyricTiming.ts';
 import { api } from '../lib/api.ts';
 import { buildLabel, installedPackages } from '../lib/models.ts';
 import { useShortcut } from '../lib/shortcuts.ts';
@@ -250,6 +251,9 @@ export function GeneratePanel({
   const stale = enhanced !== undefined && enhanced.origin !== enhanceOrigin;
   const prompt = enhanced !== undefined && !stale ? enhanced.text : written;
   const instrumental = guided && !wantsLyrics(builder, task.vocals);
+  const timing = chosenModel === 'rust-ace-step-turbo' && !instrumental
+    ? lyricTiming(fieldValues.lyrics ?? '')
+    : undefined;
 
   // The dialog opens on an answer, not on the request, so nobody is shown two
   // empty boxes while a provider thinks about it. A failure before it opens has
@@ -577,6 +581,21 @@ export function GeneratePanel({
           </div>
         </BuilderCard>
       ) : null}
+
+      {timing && timing.seconds > Number(fieldValues.durationSeconds || 180) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm text-ink-muted">
+          <span className="min-w-0 flex-1">
+            {timing.seconds > 300
+              ? 'These lyrics may run past five minutes. Try fewer lines if the ending gets cut off.'
+              : 'This length may cut off later lines. The estimate allows time for singing and instrumental breaks.'}
+          </span>
+          {timing.seconds <= 300 && (
+            <Button type="button" variant="ghost" onClick={() => setValue('durationSeconds', String(timing.seconds))}>
+              Use {timing.seconds} seconds
+            </Button>
+          )}
+        </div>
+      )}
 
       {enhanced !== undefined && !stale ? (
         <div className="flex flex-col gap-2 rounded-md border border-accent/40 bg-accent/5 px-3.5 py-3">
