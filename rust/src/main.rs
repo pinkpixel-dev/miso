@@ -1,3 +1,4 @@
+mod library;
 mod migrations;
 mod settings;
 use axum::{extract::{Query, State}, http::StatusCode, routing::get, Json, Router};
@@ -90,6 +91,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let assets = PathBuf::from(env::var("MISO_CLIENT_DIR").unwrap_or_else(|_| "./dist/client".into()));
     let app = Router::new()
         .route("/api/health", get(health))
+        .route("/api/projects", get(library::list).post(library::create))
+        .route("/api/projects/{id}", get(library::detail).patch(library::rename))
+        .route("/api/projects/{id}/assets/{asset_id}", get(library::asset_detail).patch(library::asset_rename))
         .route("/api/settings", get(settings::get_settings).put(settings::put_settings))
         .route("/api/backend/status", get(backend_status))
         .fallback_service(ServeDir::new(&assets).not_found_service(ServeFile::new(assets.join("index.html"))))
