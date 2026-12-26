@@ -12,6 +12,7 @@ mod attention;
 mod cover;
 mod dit;
 mod lyrics;
+mod ordered;
 mod presence;
 mod remix;
 mod vae;
@@ -142,6 +143,9 @@ pub(super) fn validate(task: &str, p: &mut Value) -> Result<(), Error> {
         .all(|c| c.is_ascii_alphabetic() || c == '-')
     {
         return Err(bad("Enter a vocal language code such as en or fr"));
+    }
+    if matches!(p["lyricCheck"].as_str(), Some("report" | "compare")) {
+        review::validate(p)?;
     }
     if p["seed"].is_null() {
         p["seed"] = json!(rand::random::<u32>())
@@ -294,13 +298,17 @@ fn render_on(
         None => p["durationSeconds"].as_u64().ok_or_else(missing)? as usize * 25,
     };
     let span = source.as_ref().map_or(0..frames, remix::Source::vocal_span);
-    let timing = lyrics::Timing::new(
-        sung,
-        offset,
-        words.get_offsets(),
-        span,
-        p["lyricTiming"].as_f64().unwrap_or(0.) as f32,
-    );
+    let timing = if field(p, "lyricGuide", "lines") == "ordered" {
+        ordered::plan(sung, offset, words.get_offsets(), span, 1.)
+    } else {
+        lyrics::Timing::new(
+            sung,
+            offset,
+            words.get_offsets(),
+            span,
+            p["lyricTiming"].as_f64().unwrap_or(0.) as f32,
+        )
+    };
     let seed = p["seed"].as_u64().ok_or_else(missing)?;
     let infer = || -> candle_core::Result<Vec<f32>> {
         let dev = devices[0].clone();
@@ -336,6 +344,7 @@ fn render_on(
     })?;
     if !sung.is_empty() && !sung.eq_ignore_ascii_case("[instrumental]") {
         presence::apply(&mut audio, p["vocalPresence"].as_f64().unwrap_or(0.));
+        presence::de_ess(&mut audio, p["deEss"].as_f64().unwrap_or(0.));
     }
     if audio.len() != frames * 1920 * 2 || audio.iter().any(|x| !x.is_finite()) {
         return Err(failed("Invalid ACE-Step waveform"));

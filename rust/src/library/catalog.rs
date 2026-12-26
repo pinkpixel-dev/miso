@@ -70,6 +70,7 @@ async fn status(s: &AppState) -> Result<(String, Status), Error> {
 pub async fn catalog(State(s): State<AppState>) -> ResultJson {
     let (url, live) = status(&s).await?;
     let ace = jobs::ace::family(&s).await;
+    let lyric_check = jobs::review::family(&s).await;
     let generator = jobs::musicgen::family(&s).await;
     let local = jobs::roformer::install::family(&s).await;
     run(s,move|db|{
@@ -109,6 +110,7 @@ pub async fn catalog(State(s): State<AppState>) -> ResultJson {
         result["families"].as_array_mut().ok_or_else(missing)?.insert(0,local);
         result["families"].as_array_mut().ok_or_else(missing)?.insert(1,generator);
         result["families"].as_array_mut().ok_or_else(missing)?.insert(2,ace);
+        result["families"].as_array_mut().ok_or_else(missing)?.insert(3,lyric_check);
         Ok(Json(result))
     }).await
 }
@@ -130,7 +132,8 @@ pub async fn usage(State(s): State<AppState>) -> ResultJson {
     let local_bytes = jobs::roformer::install::PACKAGE
         .disk_bytes(&s)
         .saturating_add(jobs::musicgen::PACKAGE.disk_bytes(&s))
-        .saturating_add(jobs::ace::PACKAGE.disk_bytes(&s));
+        .saturating_add(jobs::ace::PACKAGE.disk_bytes(&s))
+        .saturating_add(jobs::review::PACKAGE.disk_bytes(&s));
     let projects = list(State(s)).await?.0;
     let total: u64 = projects
         .as_array()

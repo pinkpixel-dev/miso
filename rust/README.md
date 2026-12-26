@@ -30,11 +30,31 @@ If the words may run past the chosen duration, **Create** offers a longer take. 
 
 In **Create**, **Cover** or **Repaint**, start with one sung line per line of text. Compare takes at the same seed and length. The following local settings are optional and saved with the job.
 
-- **Line timing** under **Advanced options** (`lyricTiming`, 0–2) softly favors successive lines as the song progresses. Try 1 for skipped or repeated lines, or 0 for free phrasing. The guide uses relative line lengths and reserves time at the beginning and end. It needs at least two sung lines and ignores section headings. For repaint it follows the selected interval. It cannot force exact word alignment.
+- **Follow words in order** (`lyricGuide=ordered`) gives each occurrence of a word its own place in the song. It gives the singer some room to look ahead and reduces attention to earlier phrases more quickly. The time window follows the number of lines, so it stays narrow on a long lyric sheet. Each explicit chorus repeat is treated separately. Standalone `[Break]`, `[Instrumental]`, `[Instrumental Break]`, `[Interlude]` and `[Solo]` cues reserve extra space. This mode replaces the line timing setting. It uses a soft guide and can still miss words.
+- **Free or line timing** (`lyricGuide=lines`, the default) preserves the previous behavior. **Line timing** under **Advanced options** (`lyricTiming`, 0–2) softly favors successive lines as the song progresses. Try 1 for skipped or repeated lines, or 0 for free phrasing. The guide uses relative line lengths and reserves time at the beginning and end. It needs at least two sung lines and ignores section headings. For repaint it follows the selected interval. It cannot force exact word alignment.
 - **Lead vocal** (`vocalStyle`) adds performance direction to the caption. **Clear studio lead** (`clear`) asks for precise diction and sparse accompaniment. **Warm and intimate** (`warm`) asks for softer dynamics. **Follow prompt** (`original`) leaves the caption alone.
 - **Vocal presence** (`vocalPresence`, 0–3 dB) adds broad 2.6 kHz EQ to the stereo center before export. Try 1 dB if the vocal is buried. This also affects centered instruments. It runs before the repaint splice, keeping the surrounding audio intact.
+- **De-essing** (`deEss`, 0–6 dB) reduces harsh S sounds when the 6.8 kHz band is prominent in the stereo center. Start with 2 dB if consonants sound piercing. It can also soften centered cymbals. Like presence EQ it runs before the repaint splice.
 
-Defaults are 0, `original` and 0 dB. Blank lyrics leave these controls inactive.
+The default follows your prompt with free timing. Both EQ controls default to 0 dB. Blank lyrics leave these controls inactive.
+
+### Check for skipped words and repeated lines
+
+For English songs, **Models → Whisper base.en · Rust** installs an optional 293 MB package. It runs locally on the CPU. The singer still uses ACE-Step. The checker receives the generated mix without the written lyrics or prompt, then the app compares its transcript with the expanded lyric sheet. You can use word timing in other languages with checking off.
+
+1. In **Create**, choose the local ACE-Step package. Enter your lyrics and set the vocal language to `en`. Write out intentional variations and use `[Repeat Chorus]` for verbatim repeats. Make sure the song has enough time for the words.
+2. Try **Follow words in order** with **Clear studio lead**. Under **English lyric check**, choose **Check once** (`lyricCheck=report`) to score one take or **Compare takes** (`lyricCheck=compare`) to try another timing mode if the first transcript differs. The default is **Off** (`off`). The check applies to song creation only.
+3. Open **Lyric check** on the finished job. Review possible missing words, line numbers in the expanded lyrics, extra repeated phrases and the transcript. Listen before editing. Singing, backing vocals, pronunciation and loud instruments can all cause recognition errors. For an isolated mistake, use **Repaint** on that phrase with the replacement words.
+
+**Compare takes** can roughly double generation time. It keeps the same seed, caption, duration and lyrics. If you start with word timing, the alternate uses line timing at your previous strength or 1 when it was off. Otherwise the alternate uses word timing. The score counts word edits, with an additional penalty per missing or repeated word. Written repetitions are allowed. The first take wins ties and is preserved if the alternate fails. Only the selected WAV is published. The queue retains your submitted settings and the `lyricReview` field records the selected timing mode, both scores when available and the selected transcript. Scores estimate word coverage. Judge musical quality by ear.
+
+For offline setup, place `config.json`, `tokenizer.json` and `model.safetensors` from the [pinned Whisper base.en revision](https://huggingface.co/openai/whisper-base.en/tree/911407f4214e0e1d82085af863093ec0b66f9cd6) in `$MISO_DATA_DIR/models/whisper-base.en/`. The installer and reader verify checksums. The following optional test transcribes a 48 kHz stereo PCM16 WAV containing English vocals. Set `MISO_WHISPER_LYRICS` to a text file with the expanded lyrics to print the comparison.
+
+```sh
+MISO_WHISPER_DIR="$MISO_DATA_DIR/models/whisper-base.en" \
+MISO_WHISPER_WAV=/path/to/take.wav MISO_WHISPER_LYRICS=/path/to/lyrics.txt \
+cargo test --release --locked --manifest-path rust/Cargo.toml whisper_checkpoint -- --ignored --nocapture
+```
 
 ### Cover or repaint a WAV
 

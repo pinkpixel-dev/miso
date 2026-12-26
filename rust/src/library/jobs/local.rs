@@ -29,9 +29,14 @@ pub(in crate::library) struct Package {
 }
 
 pub(super) fn package(id: &str) -> Option<&'static Package> {
-    [ace::PACKAGE, musicgen::PACKAGE, roformer::install::PACKAGE]
-        .into_iter()
-        .find(|p| p.id == id)
+    [
+        ace::PACKAGE,
+        musicgen::PACKAGE,
+        roformer::install::PACKAGE,
+        review::PACKAGE,
+    ]
+    .into_iter()
+    .find(|p| p.id == id)
 }
 
 fn gpu_indices(name: &str) -> candle_core::Result<Vec<usize>> {
@@ -397,8 +402,9 @@ pub(super) fn generate(
     dir: &FsPath,
     job: &Value,
     params: &Value,
-    progress: &std::sync::atomic::AtomicU8,
+    queue: &Queue,
 ) -> Result<(), Error> {
+    let progress = &queue.decoded_percent;
     let id = super::text(job, "id")?;
     let p = super::text(job, "projectId")?;
     let changed = db
@@ -413,9 +419,14 @@ pub(super) fn generate(
     }
     let model = super::text(job, "modelId")?;
     let task = super::text(job, "taskId")?;
+    let mut report = None;
     let (audio, channels, sample_rate) = match model.as_str() {
         musicgen::ID => (musicgen::render(dir, params, progress)?, 1, 32000),
-        ace::ID if task == ace::TASK => (ace::render(dir, params, None, progress)?, 2, 48000),
+        ace::ID if task == ace::TASK => {
+            let (pcm, review) = review::generate(dir, params, queue)?;
+            report = review;
+            (pcm, 2, 48000)
+        }
         ace::ID => (
             ace::render_source(db, root, dir, job, params, progress)?,
             2,
@@ -448,6 +459,13 @@ pub(super) fn generate(
     let label = results::label(job, registry::task(&task, &model)?, None);
     let output = results::prepare_audio(root, &p, temp, label, None)?;
     let tx = results::finish(db, &id, &p)?;
+    if let Some(report) = report {
+        tx.execute(
+            "INSERT INTO rust_lyric_reviews(job_id,report) VALUES(?,?)",
+            params![id, report.to_string()],
+        )
+        .map_err(internal)?;
+    }
     let mut files = media::Publication::default();
     output.insert(&tx, &p, Some(&id), "generated", &mut files)?;
     files.commit(tx)

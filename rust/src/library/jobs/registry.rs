@@ -45,8 +45,10 @@ pub(in crate::library) fn remix_fields(base: &Value) -> Vec<Value> {
                         "language"
                             | "lyricFocus"
                             | "seed"
+                            | "lyricGuide"
                             | "lyricTiming"
                             | "vocalStyle"
+                            | "deEss"
                             | "vocalPresence"
                     )
                 )

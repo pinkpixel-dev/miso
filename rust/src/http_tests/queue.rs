@@ -580,6 +580,9 @@ async fn ace_step_keeps_full_song_settings_and_rejects_broken_weights_locally() 
         json!({"prompt":"jazz","vocalStyle":"invalid"}),
         json!({"prompt":"jazz","lyricTiming":-0.1}),
         json!({"prompt":"jazz","lyricTiming":2.1}),
+        json!({"prompt":"jazz","lyricGuide":"unknown"}),
+        json!({"prompt":"jazz","lyricCheck":"invalid"}),
+        json!({"prompt":"jazz","deEss":6.1}),
         json!({"prompt":"jazz","vocalPresence":4}),
         json!({"prompt":"jazz","durationSeconds":301}),
         json!({"prompt":"jazz","durationSeconds":120.5}),
@@ -611,7 +614,7 @@ async fn ace_step_keeps_full_song_settings_and_rejects_broken_weights_locally() 
         .find(|v| v["id"] == id)
         .unwrap();
     assert_eq!(family["packages"][0]["partial"], true);
-    let params = json!({"prompt":"soft folk duet","lyricFocus":1.25,"lyricTiming":0.8,"vocalStyle":"clear","vocalPresence":1.5,"durationSeconds":300,"lyrics":"[Verse]\nMorning finds my window open","language":"en","bpm":106,"keyscale":"D major","timesignature":"4","seed":234});
+    let params = json!({"prompt":"soft folk duet","lyricFocus":1.25,"lyricTiming":0.8,"lyricGuide":"ordered","lyricCheck":"off","deEss":2.5,"vocalStyle":"clear","vocalPresence":1.5,"durationSeconds":300,"lyrics":"[Verse]\nMorning finds my window open","language":"en","bpm":106,"keyscale":"D major","timesignature":"4","seed":234});
     let job = f.api("POST", &path, body(params.clone()), 201).await;
     library::jobs::start(f.state.clone()).await.unwrap();
     let result = done(&f, &p, &job["id"]).await;
@@ -651,7 +654,14 @@ async fn local_ace_remix_validates_source_and_persists_lineage() {
             .any(|v| v["name"] == "steps"));
         let fields = t["modelFields"][model].as_array().unwrap();
         assert!(!fields.iter().any(|v| v["name"] == "steps"));
-        for name in ["lyricFocus", "lyricTiming", "vocalStyle", "vocalPresence"] {
+        for name in [
+            "lyricFocus",
+            "lyricGuide",
+            "lyricTiming",
+            "vocalStyle",
+            "vocalPresence",
+            "deEss",
+        ] {
             assert!(fields.iter().any(|v| v["name"] == name));
         }
     }
@@ -742,4 +752,47 @@ async fn local_ace_remix_validates_source_and_persists_lineage() {
         .as_str()
         .unwrap()
         .contains("Install the local model"));
+}
+
+#[tokio::test]
+async fn local_lyric_checker_is_optional_and_verifies_its_install_before_generation() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let body = json!({"modelId":"rust-ace-step-turbo","taskId":"generate.acestep",
+        "params":{"prompt":"acoustic guitar","lyrics":"[Chorus]\nMorning sun\n[Repeat Chorus]","lyricCheck":"compare"}});
+    let reject = f.api("POST", &path, body.clone(), 400).await;
+    assert!(reject["error"].as_str().unwrap().contains("Whisper"));
+    assert_eq!(f.api("GET", &path, Value::Null, 200).await, json!([]));
+    let dir = f.dir.path().join("models/whisper-base.en");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["config.json", "model.safetensors", "tokenizer.json"] {
+        fs::write(dir.join(name), b"invalid").unwrap();
+    }
+    let catalog = f.api("GET", "catalog", Value::Null, 200).await;
+    let model = catalog["families"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "rust-whisper-base-en")
+        .unwrap();
+    assert_eq!(model["packages"][0]["installed"], true);
+    let job = f.api("POST", &path, body, 201).await;
+    assert_eq!(
+        job["params"]["lyrics"],
+        "[Chorus]\nMorning sun\n[Chorus]\nMorning sun"
+    );
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let result = done(&f, &p, &job["id"]).await;
+    assert!(result["error"].as_str().unwrap().contains("checksum"));
+    assert!(result.get("lyricReview").is_none());
+    assert_eq!(result["outputAssetIds"], json!([]));
+    f.api(
+        "DELETE",
+        "catalog/packages/rust-whisper-base-en",
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(!dir.join("model.safetensors").exists());
 }

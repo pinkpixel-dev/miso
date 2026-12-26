@@ -64,9 +64,12 @@ async fn execute(s: &AppState, job: &Value) -> Result<(), Error> {
         queue
             .decoded_percent
             .store(0, std::sync::atomic::Ordering::Relaxed);
+        queue
+            .lyric_phase
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         let job = job.clone();
         return run(s.clone(), move |db| {
-            local::generate(db, &root, &dir, &job, &params, &queue.decoded_percent)
+            local::generate(db, &root, &dir, &job, &params, &queue)
         })
         .await;
     }

@@ -432,10 +432,35 @@ export interface StudioState {
  */
 export type VocalMode = 'female' | 'male' | 'duet' | 'instrumental';
 
+export interface LyricReview {
+  selected: number;
+  retryFailed: boolean;
+  transcript: string;
+  takes: {
+    guide: 'ordered' | 'lines';
+    timing: number;
+    penalty: number;
+    score: {
+      words: number;
+      edits: number;
+      missing: number;
+      extra: number;
+      repeated: number;
+      substitutions: number;
+      missingLines: number[];
+      missingWords?: string[];
+      repeatedPhrases: string[];
+    };
+  }[];
+}
+
 /** One queued or finished piece of work. */
 export interface Job {
   /** Local MusicGen token generation progress. Audio rendering follows. */
   decodedPercent?: number;
+  /** Render, transcribe, alternate render, alternate transcription. */
+  lyricPhase?: 0 | 1 | 2 | 3;
+  lyricReview?: LyricReview;
   id: string;
   projectId: string;
   /** Registry task id, for example generate.text2music. */

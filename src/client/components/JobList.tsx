@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Job, JobState } from '../../shared/types.ts';
 import { createPath, stemsPath } from '../lib/routes.ts';
+import { LyricReport } from './LyricReport.tsx';
 import { isPending, parseStamp } from '../lib/useJobs.ts';
 import { Button, Panel, Pill, cx } from './ui.tsx';
 
@@ -76,11 +77,15 @@ function Row({ job, onCancel }: { job: Job; onCancel: (jobId: string) => void })
             {job.error}
           </p>
         ) : null}
+        {job.lyricReview && <LyricReport review={job.lyricReview} lyrics={String(job.params.lyrics ?? '')} />}
         {job.decodedPercent !== undefined && (
           <div className="mt-2 text-sm text-ink-muted">
-            {job.decodedPercent === 100 ? 'Rendering WAV' : `Generating audio · ${job.decodedPercent}%`}
+            {job.decodedPercent === 100 ? 'Rendering WAV'
+              : job.lyricPhase === 1 ? 'Checking sung words'
+              : job.lyricPhase === 3 ? 'Comparing the two vocals'
+              : `${job.lyricPhase === 2 ? 'Generating alternate take' : 'Generating audio'} · ${job.decodedPercent}%`}
             <progress aria-label="Music generation" className="block h-1 w-full accent-accent"
-              max={100} value={job.decodedPercent} />
+              max={100} value={job.lyricPhase === 1 || job.lyricPhase === 3 ? undefined : job.decodedPercent} />
           </div>
         )}
         {job.state === 'running' ? (

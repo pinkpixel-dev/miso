@@ -273,12 +273,21 @@ export function GeneratePanel({
     }
   };
 
-  const plainFields = task.fields.filter(
-    (field) => !field.advanced && !(guided && BUILT_BY_GUIDED.has(field.name)),
-  );
-  const advancedFields = task.fields.filter((field) => field.advanced);
+  const checking = chosenModel === 'rust-ace-step-turbo' && !instrumental &&
+    (fieldValues.lyricCheck === 'report' || fieldValues.lyricCheck === 'compare');
+  const checkerReady = catalog?.families.some((family) =>
+    family.packages.some((pkg) => pkg.id === 'rust-whisper-base-en' && pkg.installed));
+  const english = /^en(?:-|$)/i.test(fieldValues.language?.trim() || 'en');
+  const checkBlocked = checking && (!checkerReady || !english || !timing);
 
-  const missing = task.fields.some((field) => {
+  const plainFields = task.fields.filter(
+    (field) => !field.advanced && !(guided && BUILT_BY_GUIDED.has(field.name)) &&
+      !(instrumental && field.name === 'lyricCheck'),
+  );
+  const advancedFields = task.fields.filter((field) => field.advanced &&
+    !(field.name === 'lyricTiming' && fieldValues.lyricGuide === 'ordered'));
+
+  const missing = checkBlocked || task.fields.some((field) => {
     if (!field.required) return false;
     if (guided && field.name === 'prompt') return prompt === '';
     // A required field the builder writes is satisfied by what it wrote, not by
@@ -330,7 +339,7 @@ export function GeneratePanel({
         if (prompt !== '') params.prompt = prompt;
         continue;
       }
-      if (instrumental && field.kind === 'lyrics') continue;
+      if (instrumental && (field.kind === 'lyrics' || field.name === 'lyricCheck')) continue;
 
       // Fields the builder writes for this family. The box is not on screen in
       // guided mode, so the value comes from the compiler rather than from
@@ -477,7 +486,7 @@ export function GeneratePanel({
       {chosenModel === 'rust-ace-step-turbo' && (
         <p className="text-sm text-ink-muted">
           Use [Verse] and [Chorus] sections. Put [Repeat Chorus] on its own line to sing the last chorus again.
-          If the singer skips lines, try Line timing under Advanced options. Leave lyrics blank for an instrumental.
+          For a long song, try Follow words in order and Clear studio lead. Leave lyrics blank for an instrumental.
         </p>
       )}
       {chosenModel === 'rust-musicgen-small' && (
@@ -581,6 +590,14 @@ export function GeneratePanel({
           </div>
         </BuilderCard>
       ) : null}
+
+      {checkBlocked && (
+        <p role="status" className="text-sm text-warn">
+          {!checkerReady ? (
+            <>Install Whisper base.en in <Link className="underline" to="/models">Models</Link> or turn off English lyric check.</>
+          ) : !english ? 'Turn off English lyric check to use another language.' : 'Add lyrics to check the vocal.'}
+        </p>
+      )}
 
       {timing && timing.seconds > Number(fieldValues.durationSeconds || 180) && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm text-ink-muted">

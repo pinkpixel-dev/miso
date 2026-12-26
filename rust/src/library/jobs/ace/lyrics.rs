@@ -7,9 +7,24 @@ pub struct Timing {
     centers: Vec<Option<f32>>,
     span: Range<usize>,
     strength: f32,
+    ordered_width: Option<f32>,
 }
 
 impl Timing {
+    pub fn ordered(
+        centers: Vec<Option<f32>>,
+        span: Range<usize>,
+        strength: f32,
+        width: f32,
+    ) -> Self {
+        Self {
+            centers,
+            span,
+            strength,
+            ordered_width: Some(width),
+        }
+    }
+
     pub fn new(
         lyrics: &str,
         offset: usize,
@@ -51,6 +66,7 @@ impl Timing {
             centers,
             span,
             strength,
+            ordered_width: None,
         })
     }
 
@@ -67,9 +83,17 @@ impl Timing {
             if (0.0..=1.).contains(&t) {
                 for (j, target) in self.centers.iter().enumerate() {
                     if let Some(target) = target {
-                        let distance = (center - target) / 0.18;
-                        values[row + j] +=
-                            self.strength * (0.85 - (0.5 * distance * distance).min(6.));
+                        let delta = center - target;
+                        let adjustment = if let Some(width) = self.ordered_width {
+                            // A shorter trailing edge discourages singing an
+                            // earlier phrase twice. Keep some look-ahead.
+                            let distance = delta / (width * if delta > 0. { 0.82 } else { 1.15 });
+                            1.45 - (0.5 * distance * distance).min(7.)
+                        } else {
+                            let distance = delta / 0.18;
+                            0.85 - (0.5 * distance * distance).min(6.)
+                        };
+                        values[row + j] += self.strength * adjustment;
                     }
                 }
             }

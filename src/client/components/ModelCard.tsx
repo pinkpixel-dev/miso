@@ -141,6 +141,12 @@ export function ModelCard({
             Model card and license
           </a>
         )}
+        {family.id === 'rust-whisper-base-en' && (
+          <a href="https://huggingface.co/openai/whisper-base.en" target="_blank" rel="noreferrer"
+            className="text-xs text-accent underline underline-offset-4">
+            Model card and license
+          </a>
+        )}
         {family.tasks.length > 0 ? (
           <p className="mt-2 font-mono text-xs text-ink-faint">{family.tasks.join(' · ')}</p>
         ) : null}
