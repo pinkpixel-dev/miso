@@ -47,12 +47,14 @@ pub struct Source {
     window: Range<usize>,
     edit: Option<Range<usize>>,
     strength: f64,
+    automatic: bool,
 }
 impl Source {
     fn new(pcm: Vec<f32>, task: &str, p: &Value) -> Result<Self, Error> {
         let n = pcm.len() / 2;
         let mut window = 0..n;
-        let edit = if task == REPAINT {
+        let automatic = task == REPAIR;
+        let edit = if matches!(task, REPAINT | REPAIR) {
             let index = |name: &str| -> Result<usize, Error> {
                 Ok((p[name].as_f64().ok_or_else(missing)? * RATE as f64).round() as usize)
             };
@@ -61,16 +63,18 @@ impl Source {
             if end <= start {
                 return Err(bad("Select at least one audio frame to repaint"));
             }
-            // Limit work for short edits on long tracks to eight seconds of
-            // musical context on either side, plus the requested section.
-            window.start = start.saturating_sub(8 * RATE) / HOP * HOP;
-            window.end = (end + 8 * RATE).next_multiple_of(HOP).min(n);
+            // For automatic patches retain adjacent phrases. Manual edits
+            // keep the longer context for changes of arrangement.
+            let context = if automatic { 80 * HOP } else { 8 * RATE };
+            window.start = start.saturating_sub(context) / HOP * HOP;
+            window.end = (end + context).next_multiple_of(HOP).min(n);
             Some(start..end)
         } else {
             None
         };
         Ok(Self {
             pcm,
+            automatic,
             window,
             edit,
             strength: p["strength"].as_f64().unwrap_or(1.),
@@ -84,6 +88,13 @@ impl Source {
             None => 0..self.frames(),
         }
     }
+    pub fn decode_span(&self) -> Range<usize> {
+        if !self.automatic {
+            return 0..self.frames();
+        }
+        let span = self.vocal_span();
+        span.start.saturating_sub(vae::HALO)..(span.end + vae::HALO).min(self.frames())
+    }
     pub fn frames(&self) -> usize {
         self.window.len().div_ceil(HOP)
     }
@@ -96,7 +107,8 @@ impl Source {
         progress: &AtomicU8,
     ) -> candle_core::Result<dit::Context> {
         let raw = &self.pcm[self.window.start * 2..self.window.end * 2];
-        let x = vae::encode(vae, raw, seed, progress)?;
+        let skip = (self.automatic && self.strength == 1.).then(|| self.vocal_span());
+        let x = vae::encode(vae, raw, seed, progress, skip)?;
         if let Some(edit) = &self.edit {
             let start = (edit.start - self.window.start) / HOP;
             let end = (edit.end - self.window.start).div_ceil(HOP);
@@ -111,6 +123,7 @@ impl Source {
         }
     }
     pub fn finish(mut self, mut audio: Vec<f32>) -> Vec<f32> {
+        let origin = self.window.start + self.decode_span().start * HOP;
         let Some(edit) = self.edit else {
             audio.truncate(self.pcm.len());
             return audio;
@@ -118,7 +131,7 @@ impl Source {
         // Entire fade lies inside the requested span. No normalization
         // of the original samples before or after the edit.
         let fade = (RATE / 20).min(edit.len() / 2);
-        let start = (edit.start - self.window.start) * 2;
+        let start = (edit.start - origin) * 2;
         let peak = audio[start..start + edit.len() * 2]
             .iter()
             .fold(1f32, |a, x| a.max(x.abs()));
@@ -130,7 +143,7 @@ impl Source {
                 0.5 - 0.5 * (std::f32::consts::PI * (edge + 1) as f32 / (fade + 1) as f32).cos()
             };
             for c in 0..2 {
-                let value = audio[(i - self.window.start) * 2 + c] / peak;
+                let value = audio[(i - origin) * 2 + c] / peak;
                 self.pcm[2 * i + c] = self.pcm[2 * i + c] * (1. - w) + value * w;
             }
         }
@@ -138,15 +151,16 @@ impl Source {
     }
 }
 
-pub(in crate::library::jobs) fn source_pcm(
+pub(in crate::library::jobs) fn input_pcm(
     db: &Connection,
     root: &FsPath,
     job: &Value,
+    role: &str,
 ) -> Result<Vec<f32>, Error> {
     let project = super::super::text(job, "projectId")?;
     let link = job["inputs"]
         .as_array()
-        .and_then(|a| a.iter().find(|v| v["role"] == "source"))
+        .and_then(|a| a.iter().find(|v| v["role"] == role))
         .ok_or_else(missing)?;
     let id = super::super::text(link, "assetId")?;
     check_source(&one_asset(db, &project, &id)?)?;
@@ -154,14 +168,14 @@ pub(in crate::library::jobs) fn source_pcm(
 }
 
 pub(in crate::library::jobs) fn repaint(
-    dir: &FsPath,
+    session: &mut Session<'_>,
     pcm: Vec<f32>,
     mut params: Value,
     progress: &AtomicU8,
 ) -> Result<Vec<f32>, Error> {
-    let source = Source::new(pcm, REPAINT, &params)?;
+    let source = Source::new(pcm, REPAIR, &params)?;
     params["durationSeconds"] = json!(source.window.len().div_ceil(RATE));
-    render(dir, &params, Some(source), progress)
+    session.render(&params, Some(source), progress)
 }
 
 pub(in crate::library::jobs) fn render_source(
@@ -173,18 +187,44 @@ pub(in crate::library::jobs) fn render_source(
     progress: &AtomicU8,
 ) -> Result<Vec<f32>, Error> {
     let task = super::super::text(job, "taskId")?;
-    let source = Source::new(source_pcm(db, root, job)?, &task, params)?;
+    let source = Source::new(input_pcm(db, root, job, "source")?, &task, params)?;
     if source.strength == 0. {
         return Ok(source.pcm);
     }
     let mut p = params.clone();
     p["durationSeconds"] = json!(source.window.len().div_ceil(RATE));
-    render(dir, &p, Some(source), progress)
+    Session::new(dir).render(&p, Some(source), progress)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn automatic_decoding_crops_context_without_moving_samples() {
+        let n = 40 * RATE + 13;
+        for (a, b) in [
+            (0, 2 * RATE),
+            (15 * RATE + 8, 18 * RATE + 13),
+            (38 * RATE, n),
+        ] {
+            let p = json!({"regionStart":a as f64/RATE as f64,"regionEnd":b as f64/RATE as f64});
+            let auto = Source::new(vec![0.; 2 * n], REPAIR, &p).unwrap();
+            let manual = Source::new(vec![0.; 2 * n], REPAINT, &p).unwrap();
+            assert_eq!(manual.decode_span(), 0..manual.frames());
+            assert!(auto.frames() < manual.frames());
+            let span = auto.decode_span();
+            assert!(span.len() < auto.frames());
+            let origin = auto.window.start + span.start * HOP;
+            let mut decoded = vec![0.; 2 * span.len() * HOP];
+            let mid = a.midpoint(b);
+            decoded[2 * (mid - origin) + 1] = 0.75;
+            let out = auto.finish(decoded);
+            assert_eq!(out.len(), 2 * n);
+            assert_eq!(out[mid * 2 + 1], 0.75);
+            assert!(out[..a * 2].iter().chain(&out[b * 2..]).all(|&x| x == 0.));
+        }
+    }
+
     #[test]
     fn splice_never_changes_the_outside_or_length() {
         let original = vec![0.25; 50 * RATE * 2 + 26];

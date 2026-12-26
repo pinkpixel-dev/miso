@@ -809,7 +809,8 @@ async fn english_repair_is_local_only_and_requires_a_source_and_checker() {
         .iter()
         .find(|t| t["id"] == "remix.repair")
         .unwrap();
-    assert_eq!(spec["inputRoles"], json!(["source"]));
+    assert_eq!(spec["inputRoles"], json!(["source", "alternate"]));
+    assert_eq!(spec["optionalInputRoles"], json!(["alternate"]));
     assert_eq!(spec["packageIds"], json!(["rust-ace-step-turbo"]));
     let fields = spec["fields"].as_array().unwrap();
     assert!(fields
@@ -835,6 +836,22 @@ async fn english_repair_is_local_only_and_requires_a_source_and_checker() {
     let mut invalid = body.clone();
     invalid["params"]["lyrics"] = json!("[Instrumental]");
     f.api("POST", &path, invalid, 400).await;
+    let mut paired = body.clone();
+    paired["inputs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"role":"alternate","assetId":asset["id"]}));
+    let err = f.api("POST", &path, paired.clone(), 400).await;
+    assert!(err["error"].as_str().unwrap().contains("different WAV"));
+    let second = f.upload(&p, wav(1, 8000, &vec![500; 16000])).await;
+    paired["inputs"][1]["assetId"] = second["id"].clone();
+    paired["inputs"].as_array_mut().unwrap().reverse();
+    let multi = f.api("POST", &path, paired, 201).await;
+    assert!(multi["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v["role"] == "alternate" && v["assetId"] == second["id"]));
     let accepted = f.api("POST", &path, body, 201).await;
     assert_eq!(accepted["inputs"][0]["assetId"], asset["id"]);
     assert_eq!(

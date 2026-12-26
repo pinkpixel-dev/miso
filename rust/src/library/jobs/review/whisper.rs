@@ -226,19 +226,23 @@ impl Reader {
         }
         Ok(Reading { parts, centers })
     }
-    // Keep the same quiet cuts so an edit cannot change how later verses
-    // are split. Only re-run windows touched by the splice or FIR filter.
+    // Recheck only windows touched by the splice or FIR filter. A cut
+    // inside the edit may move, without changing later windows.
     pub fn recheck(
         &self,
         pcm: &[f32],
         previous: &Reading,
         edit: std::ops::Range<usize>,
     ) -> Result<Reading> {
-        let mono = audio::mono(pcm);
         let mut parts = previous.parts.clone();
+        for i in 1..parts.len() {
+            let cut = audio::repair_cut(pcm, &parts[i - 1].0, &parts[i].0, &edit);
+            parts[i - 1].0.end = cut;
+            parts[i].0.start = cut;
+        }
         for (range, text) in &mut parts {
             if range.start * 3 < edit.end + 24 && range.end * 3 + 24 > edit.start {
-                *text = self.detect(&mono[range.clone()], None)?;
+                *text = self.detect(&audio::mono_window(pcm, range.clone()), None)?;
             }
         }
         Ok(Reading {

@@ -187,34 +187,63 @@ impl Network {
     }
 }
 
+pub(super) const HALO: usize = 12;
+
 fn windows(n: usize) -> impl Iterator<Item = (std::ops::Range<usize>, std::ops::Range<usize>)> {
+    tiles(0..n, n)
+}
+
+fn tiles(
+    run: std::ops::Range<usize>,
+    n: usize,
+) -> impl Iterator<Item = (std::ops::Range<usize>, std::ops::Range<usize>)> {
     // Each side needs the initial 3 frames, plus the receptive field of
     // the dilated convolutions and overlapping kernels at higher rates.
-    (0..n).step_by(64).map(move |start| {
-        let end = (start + 64).min(n);
-        let left = start.saturating_sub(12);
+    let limit = run.end;
+    run.step_by(64).map(move |start| {
+        let end = (start + 64).min(limit);
+        let left = start.saturating_sub(HALO);
         (
-            left..(end + 12).min(n),
+            left..(end + HALO).min(n),
             (start - left) * HOP..(end - left) * HOP,
         )
     })
 }
 
-pub fn encode(w: &Weights, pcm: &[f32], seed: u64, progress: &AtomicU8) -> Result<Tensor> {
+pub fn encode(
+    w: &Weights,
+    pcm: &[f32],
+    seed: u64,
+    progress: &AtomicU8,
+    skip: Option<std::ops::Range<usize>>,
+) -> Result<Tensor> {
     let encoder = Network::load(w, true)?;
     let n = pcm.len().div_ceil(2 * HOP);
     let mut chunks = Vec::new();
-    for (range, crop) in windows(n) {
-        let mut tile = pcm[range.start * 2 * HOP..(range.end * 2 * HOP).min(pcm.len())].to_vec();
-        tile.resize(range.len() * 2 * HOP, 0.);
-        let x = Tensor::from_vec(tile, (range.len() * HOP, 2), &w.device)?;
-        let stats = encoder.forward(&x)?;
-        chunks.push(
-            stats
-                .narrow(0, crop.start / HOP, crop.len() / HOP)?
-                .contiguous()?,
-        );
-        progress.store(4 + (12 * range.end / n) as u8, Ordering::Relaxed);
+    // Source latents under a full-strength mask are discarded. Preserve
+    // posterior noise indices and the convolution halo on both sides.
+    let gap = skip.unwrap_or(n..n);
+    for (index, run) in [0..gap.start, gap.end..n].into_iter().enumerate() {
+        if index == 1 && !gap.is_empty() {
+            chunks.push(Tensor::zeros(
+                (gap.len(), 128),
+                candle_core::DType::F32,
+                &w.device,
+            )?);
+        }
+        for (range, crop) in tiles(run, n) {
+            let mut tile =
+                pcm[range.start * 2 * HOP..(range.end * 2 * HOP).min(pcm.len())].to_vec();
+            tile.resize(range.len() * 2 * HOP, 0.);
+            let x = Tensor::from_vec(tile, (range.len() * HOP, 2), &w.device)?;
+            let stats = encoder.forward(&x)?;
+            chunks.push(
+                stats
+                    .narrow(0, crop.start / HOP, crop.len() / HOP)?
+                    .contiguous()?,
+            );
+            progress.store(4 + (12 * range.end / n) as u8, Ordering::Relaxed);
+        }
     }
     let stats = Tensor::cat(&chunks, 0)?;
     let mean = stats.narrow(1, 0, 64)?;

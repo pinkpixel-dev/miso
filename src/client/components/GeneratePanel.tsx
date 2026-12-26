@@ -274,7 +274,8 @@ export function GeneratePanel({
   };
 
   const checking = chosenModel === 'rust-ace-step-turbo' && !instrumental &&
-    (fieldValues.lyricCheck === 'report' || fieldValues.lyricCheck === 'compare' || fieldValues.lyricCheck === 'repair');
+    (fieldValues.lyricCheck === 'report' || fieldValues.lyricCheck === 'compare' ||
+      fieldValues.lyricCheck === 'quick' || fieldValues.lyricCheck === 'repair' || fieldValues.lyricCheck === 'verse');
   const checkerReady = catalog?.families.some((family) =>
     family.packages.some((pkg) => pkg.id === 'rust-whisper-base-en' && pkg.installed));
   const english = /^en(?:-|$)/i.test(fieldValues.language?.trim() || 'en');

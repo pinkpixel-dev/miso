@@ -1,5 +1,5 @@
-//! Reuse a complete, verified earlier performance only for a verbatim
-//! closing chorus. Never interpolate words or stretch the performance.
+//! Reuse verified lines or a complete closing chorus from an identical
+//! earlier chorus. Never interpolate words or stretch the performance.
 use super::{align::Score, repair::Target};
 use std::ops::Range;
 
@@ -73,6 +73,70 @@ pub(super) fn find(
     Some(Repeat { source: a..b, dest })
 }
 
+// Recover only the omitted line, leaving the rest of this chorus intact.
+pub(super) fn missing_line(
+    lyrics: &str,
+    score: &Score,
+    centers: &[usize],
+    target: &Target,
+) -> Option<(usize, Repeat)> {
+    let group = target.lines.clone();
+    let lines = &score.lines;
+    let text = lyrics.lines().map(str::trim).collect::<Vec<_>>();
+    if group.len() < 2
+        || group.start == 0
+        || !super::ace::chorus(text[group.start - 1])
+        || lines.get(group.end).is_some_and(|l| l.words > 0)
+        || centers.len() != score.words - score.missing + score.extra
+    {
+        return None;
+    }
+    let mut absent = group.clone().filter(|&i| lines[i].missing > 0);
+    let i = absent.next()?;
+    if absent.next().is_some() || lines[i].first.is_some() || lines[i].words < 3 {
+        return None;
+    }
+    let offset = i - group.start;
+    let donor = (1..group.start).rev().find(|&a| {
+        let b = a + group.len();
+        b < group.start
+            && super::ace::chorus(text[a - 1])
+            && text[a..b] == text[group.clone()]
+            && lines[b].words == 0
+            && lines[a + offset].penalty() == 0
+    })? + offset;
+    let prev = |id: usize| {
+        lines[..id]
+            .iter()
+            .rev()
+            .find_map(|l| l.last)
+            .map(|k| centers[k])
+    };
+    let next = lines[donor + 1..].iter().find_map(|l| l.first)?;
+    let a = centers[lines[donor].first?]
+        .saturating_sub(RATE * 3 / 5)
+        .max(prev(donor)? + RATE / 2);
+    let b = (centers[lines[donor].last?] + RATE).min(centers[next].saturating_sub(RATE / 2));
+    let start = prev(i)? + RATE * 3 / 5;
+    let limit = super::repair::next_anchor(score, centers, i + 1, true)?;
+    if b <= a + RATE
+        || b - a > 10 * RATE
+        || b > start
+        || start + (b - a) + RATE / 3 > limit
+        || a + FADE > centers[lines[donor].first?]
+        || b < centers[lines[donor].last?] + FADE
+    {
+        return None;
+    }
+    Some((
+        i,
+        Repeat {
+            source: a..b,
+            dest: start..start + (b - a),
+        },
+    ))
+}
+
 impl Repeat {
     pub fn splice(&self, pcm: &[f32]) -> Vec<f32> {
         let mut out = pcm.to_vec();
@@ -95,6 +159,33 @@ impl Repeat {
 mod tests {
     use super::*;
     use crate::library::jobs::review::align::compare;
+
+    #[test]
+    fn one_missing_line_requires_a_clean_match_and_room() {
+        let sheet = "[Chorus]\nFirst rays of light\nFill the sky\n[Verse]\nLong way home\n[Chorus]\nFirst rays of light\nFill the sky\n[Outro]\nClosing time";
+        let heard =
+            "first rays of light fill the sky long way home first rays of light closing time";
+        let mut centers = (1..=16).map(|i| i * RATE).collect::<Vec<_>>();
+        centers[14] = 20 * RATE;
+        centers[15] = 21 * RATE;
+        let target = Target {
+            lines: 6..8,
+            frames: 10 * RATE..20 * RATE,
+            lyrics: String::new(),
+            final_chorus: false,
+        };
+        let check = |s: &str, h: &str, ts: &[usize]| missing_line(s, &compare(s, h), ts, &target);
+        let (line, r) = check(sheet, heard, &centers).unwrap();
+        assert_eq!(line, 7);
+        assert!(r.source.start > 4 * RATE && r.source.end < 8 * RATE);
+        assert!(r.dest.start > 14 * RATE && r.dest.end < 20 * RATE);
+        assert_eq!(r.dest.len(), r.source.len());
+        assert!(check(sheet, &heard.replace("sky", "night"), &centers).is_none());
+        assert!(check(&sheet.replacen("sky", "night", 1), heard, &centers).is_none());
+        centers[14] = 16 * RATE;
+        centers[15] = 17 * RATE;
+        assert!(check(sheet, heard, &centers).is_none());
+    }
 
     #[test]
     fn only_complete_verified_identical_choruses_can_be_reused() {

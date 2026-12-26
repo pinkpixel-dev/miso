@@ -62,8 +62,13 @@ pub(in crate::library) fn repair_spec() -> Value {
     spec["id"] = json!(ace::REPAIR);
     spec["label"] = json!("Repair English lyrics");
     spec["shortLabel"] = json!("Lyric repairs");
-    spec["summary"]=json!("Check the full song and repaint up to three suspect sections, starting with the final chorus. Saves a separate take.");
-    spec["inputRoles"] = json!(["source"]);
+    spec["summary"]=json!("Check the full song, recover skipped lines and repair up to three sections. Saves a separate take.");
+    spec["inputRoles"] = json!(["source", "alternate"]);
+    spec["optionalInputRoles"] = json!(["alternate"]);
+    spec["inputRoleLabels"] = json!({"alternate":{
+        "label":"Alternate take (optional)",
+        "help":"Choose a WAV of the same song to recover missing lines before repainting. Matching sections include the backing music. Quick repair skips new generation."
+    }});
     spec["vocals"] = json!("required");
     spec.as_object_mut().unwrap().remove("guidedPrompt");
     let fields = spec["fields"].as_array_mut().unwrap();
@@ -75,8 +80,8 @@ pub(in crate::library) fn repair_spec() -> Value {
     });
     fields.insert(2,json!({
         "name":"repairScope","label":"Repair scope","kind":"choice","required":false,"default":"whole",
-        "values":[{"value":"whole","label":"Whole song"},{"value":"final","label":"Final chorus only"},{"value":"repeats","label":"Extra repeats only"}],
-        "help":"Use [Chorus] or [Final Chorus] for the last chorus. An identical earlier chorus with a clean transcript may be reused with crossfades."
+        "values":[{"value":"whole","label":"Whole song"},{"value":"final","label":"Final chorus only"},{"value":"repeats","label":"Extra repeats only"},{"value":"missing","label":"Missing words only"},{"value":"quick","label":"Quick repair"},{"value":"verse","label":"Recover verse lines"}],
+        "help":"Quick repair skips generation. Recover verse lines can generate short, independent takes for entirely missing lines outside a chorus. Voice and backing may change. Use [Chorus] or [Final Chorus] for the last chorus."
     }));
     for f in fields {
         if f["name"] == "prompt" {
