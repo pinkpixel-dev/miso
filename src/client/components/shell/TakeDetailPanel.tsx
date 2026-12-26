@@ -13,6 +13,7 @@ import {
   stemsPath,
 } from '../../lib/routes.ts';
 import { stringJobParam } from '../../lib/takeDetails.ts';
+import { LyricReport } from '../LyricReport.tsx';
 import { Tooltip, cx } from '../ui.tsx';
 
 function formatBytes(bytes: number): string {
@@ -324,6 +325,7 @@ export function TakeDetailPanel({
                   <section className="border-t border-line pt-5">
                     <h3 className="mb-2 text-sm font-medium text-ink">Lyrics</h3>
                     <RecordedText value={lyrics} missing="No lyrics were recorded for this job." />
+                    {job.lyricReview && <LyricReport review={job.lyricReview} lyrics={lyrics ?? ''} />}
                   </section>
                 </div>
               )}
