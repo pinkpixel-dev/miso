@@ -20,11 +20,21 @@ Open [the Rust preview](http://127.0.0.1:5172). Create a project, import a WAV, 
 
 The local task `generate.acestep` requires model ID `rust-ace-step-turbo`. It accepts whole durations of 5–300 seconds (default 180), optional BPM (40–220), key, meter and a 32-bit unsigned seed. The library saves a random seed when you leave it blank. The caption and lyrics have separate limits of 256 and 2,048 tokens including formatting. Input is rejected if it exceeds either budget. Vocal delivery, lyric alignment and musical details can vary.
 
-The Rust worker runs Qwen3 caption encoding, separate lyric and timbre encoders, eight Turbo diffusion steps across the whole track and an Oobleck decoder. Attention runs in tiles. The decoder uses surrounding context for each section and discards the overlap. The worker reads BF16 weights a layer at a time and computes in F32. Use fast local storage. The model is read repeatedly during generation.
+The Rust worker runs Qwen3 caption encoding, separate lyric and timbre encoders, eight Turbo diffusion steps across the whole track and an Oobleck decoder. Attention runs in tiles. The decoder uses surrounding context for each section and discards the overlap. The worker reads BF16 weights a layer at a time and computes in F32 by default. Use fast local storage. The model is read repeatedly during generation.
 
 If the words may run past the chosen duration, **Create** offers a longer take. The estimate counts explicit chorus repeats, allows four seconds per sung line or 72 words per minute (whichever needs more time) and adds 15 seconds for instrumental passages. This is a pacing suggestion. It never changes your duration automatically.
 
 **Lyric focus** under **Advanced options** adjusts how much the diffusion transformer attends to supplied lyric tokens. The default of 1 preserves the original attention balance for existing seeds. At 1.15 the lyric tokens have 15% more weight relative to the caption and timbre before normalization. A higher setting can change the arrangement or reduce clarity. Compare the same seed and duration when adjusting it. The control has no effect on instrumentals. A short installation test may end before the singer starts.
+
+### Guide the vocal performance
+
+In **Create**, **Cover** or **Repaint**, start with one sung line per line of text. Compare takes at the same seed and length. The following local settings are optional and saved with the job.
+
+- **Line timing** under **Advanced options** (`lyricTiming`, 0–2) softly favors successive lines as the song progresses. Try 1 for skipped or repeated lines, or 0 for free phrasing. The guide uses relative line lengths and reserves time at the beginning and end. It needs at least two sung lines and ignores section headings. For repaint it follows the selected interval. It cannot force exact word alignment.
+- **Lead vocal** (`vocalStyle`) adds performance direction to the caption. **Clear studio lead** (`clear`) asks for precise diction and sparse accompaniment. **Warm and intimate** (`warm`) asks for softer dynamics. **Follow prompt** (`original`) leaves the caption alone.
+- **Vocal presence** (`vocalPresence`, 0–3 dB) adds broad 2.6 kHz EQ to the stereo center before export. Try 1 dB if the vocal is buried. This also affects centered instruments. It runs before the repaint splice, keeping the surrounding audio intact.
+
+Defaults are 0, `original` and 0 dB. Blank lyrics leave these controls inactive.
 
 ### Cover or repaint a WAV
 
@@ -123,9 +133,9 @@ MISO_ROFORMER_CHECKPOINT=/absolute/path/to/model.safetensors \
 
 ## NVIDIA acceleration
 
-CPU is the default. CUDA accelerates the ACE-Step encoders, diffusion transformer and stereo decoder, the MusicGen text encoder, autoregressive decoder and EnCodec waveform decoder, plus the RoFormer transformer. Tokenization, token sampling, WAV I/O and RoFormer FFTs stay on CPU. The worker uses a single device per job. A requested CUDA device must initialize successfully.
+CPU is the default. CUDA accelerates the ACE-Step encoders, diffusion transformer and stereo decoder, the MusicGen text encoder, autoregressive decoder and EnCodec waveform decoder, plus the RoFormer transformer. Tokenization, token sampling, WAV I/O and RoFormer FFTs stay on CPU. Each selected GPU must initialize successfully for ACE-Step. MusicGen and RoFormer run on the first device.
 
-The ACE-Step worker caches cross-attention keys and values for the current song first. The remaining cache holds reusable diffusion weights. `MISO_ACE_CACHE_MIB` sets the combined cache budget in MiB, from 0 to 8192. The default is 1024 on CUDA and 192 on CPU. Set it to 0 to disable this cache on a constrained device. Activations, attention masks, audio and temporary buffers still need memory. The worker releases this cache before decoding. CUDA builds targeting compute capability 8.0 or higher transfer checkpoint tensors in BF16 and widen them to F32 on the device.
+The ACE-Step worker caches cross-attention keys and values for the current song first. The remaining cache holds reusable diffusion weights. `MISO_ACE_CACHE_MIB` sets the combined cache budget per device in MiB, from 0 to 8192. The default is 1024 on CUDA and 192 on CPU. Set it to 0 to disable this cache on a constrained device. Activations, attention masks, audio and temporary buffers still need memory. The worker releases this cache before decoding. CUDA builds targeting compute capability 8.0 or higher transfer checkpoint tensors in BF16 and widen them to F32 on the device.
 
 For Docker, install NVIDIA drivers compatible with CUDA 13 and the NVIDIA Container Toolkit. Check the index and compute capability of the GPU you intend to use. Set the build argument to its compute capability without the decimal point. For example, use 86 for 8.6. The following command selects the first card and reuses the normal Rust preview volume.
 
@@ -143,7 +153,34 @@ MISO_DEVICE=cuda:0 MISO_DATA_DIR=./.tmp/rust-preview MISO_PORT=5172 \
   cargo run --locked --release --manifest-path rust/Cargo.toml --features cuda
 ```
 
-Select a different visible GPU with `MISO_DEVICE=cuda:1` or use `MISO_DEVICE=cpu`. To run any local checkpoint test on GPU, set `MISO_DEVICE=cuda` and add `--features cuda` before the test name. A Linux CUDA 13 build was compiled and linked for compute capability 8.6. Execution on a physical GPU and the CUDA container remain unverified.
+### Multiple NVIDIA GPUs
+
+For native builds use `MISO_DEVICE=cuda:0,1` to select two visible devices. Supply a comma-separated list of up to 24 distinct indices in the order you want. Single-card settings such as `cuda:1` still work. Use GPUs compatible with the same CUDA build target. The first card also handles text encoding, source encoding and the sampler. Put the card with the most headroom first.
+
+For Docker, the multi-GPU overlay exposes all host GPUs to the container. It replaces the single-card overlay. The example assumes both cards support the SM 8.6 build.
+
+```sh
+CUDA_COMPUTE_CAP=86 MISO_DEVICE=cuda:0,1 docker compose -f rust/compose.yaml -f rust/compose.multi-gpu.yaml up --build -d
+```
+
+The 24 diffusion layers are split into contiguous groups. Each runs in sequence on its owner, with separate weight and attention caches. Activations move through host memory between GPUs so peer access is optional. After diffusion each GPU loads a decoder and processes independent audio windows in parallel. Faster cards can claim more windows. The result is reassembled in time order. VRAM remains separate and each card needs room for its own temporary buffers and decoder. The queue still runs one song at a time. Transfer overhead can make short jobs slower.
+
+**Optional mixed precision** uses `MISO_ACE_PRECISION=bf16` for the diffusion layers’ attention and feed-forward matrix multiplications and their stored weights. This requires a CUDA build with `CUDA_COMPUTE_CAP` of 80 or higher and compatible hardware on each card. Attention scores, normalization, residuals and waveform decoding stay in F32. The default is `f32`. Switching precision can change the waveform at the same seed.
+
+For a native Linux comparison with the installed checkpoint, set `MISO_ACE_DIR` to the directory containing `vae`, `Qwen3-Embedding-0.6B` and `acestep-v15-turbo`. Run this from the repository root. Each test reports elapsed time including checkpoint verification. Repeat runs to account for filesystem caching. Monitor both devices with `nvidia-smi -l 1` in another terminal.
+
+```sh
+export CUDA_COMPUTE_CAP=86 MISO_ACE_SECONDS=30
+export MISO_ACE_DIR="$MISO_DATA_DIR/models/ace-step-1.5"
+for devices in cuda:0 cuda:0,1; do
+  for precision in f32 bf16; do
+    echo "$devices $precision"
+    MISO_DEVICE="$devices" MISO_ACE_PRECISION="$precision" cargo test --release --locked --manifest-path rust/Cargo.toml --features cuda ace_checkpoint_vocal_render -- --ignored --nocapture || exit 1
+  done
+done
+```
+
+The ignored `ace_checkpoint_sharded_replay` test compares single and dual execution on CPU with the same weights. Run it at default precision. The Linux CUDA 13 build was compiled and linked for SM 8.6. Physical NVIDIA execution, the CUDA container and throughput remain unverified.
 
 ## Optional model backend
 

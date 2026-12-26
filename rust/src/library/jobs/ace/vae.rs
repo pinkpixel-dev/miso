@@ -227,23 +227,80 @@ pub fn encode(w: &Weights, pcm: &[f32], seed: u64, progress: &AtomicU8) -> Resul
     mean + (noise * std)?
 }
 
+fn decode_tile(
+    decoder: &Network,
+    x: &Tensor,
+    range: &std::ops::Range<usize>,
+    crop: &std::ops::Range<usize>,
+) -> Result<Vec<f32>> {
+    let y = decoder.forward(&x.narrow(0, range.start, range.len())?)?;
+    y.narrow(0, crop.start, crop.len())?
+        .flatten_all()?
+        .to_vec1::<f32>()
+}
+
 pub fn decode(w: &Weights, x: &Tensor, progress: &AtomicU8) -> Result<Vec<f32>> {
     let decoder = Network::load(w, false)?;
     let n = x.dim(0)?;
     let mut pcm = Vec::with_capacity(n * HOP * 2);
     for (range, crop) in windows(n) {
-        let y = decoder.forward(&x.narrow(0, range.start, range.len())?)?;
-        pcm.extend(
-            y.narrow(0, crop.start, crop.len())?
-                .flatten_all()?
-                .to_vec1::<f32>()?,
-        );
+        pcm.extend(decode_tile(&decoder, x, &range, &crop)?);
         progress.store(
             85 + (14 * pcm.len() / (n * HOP * 2)) as u8,
             Ordering::Relaxed,
         );
     }
     Ok(pcm)
+}
+
+// Windows include the same halo as serial decoding. Let faster cards claim
+// more tiles and restore chronological order after every worker has joined.
+pub fn decode_on(
+    w: &Weights,
+    x: &Tensor,
+    progress: &AtomicU8,
+    devices: &[candle_core::Device],
+) -> Result<Vec<f32>> {
+    use std::sync::atomic::AtomicUsize;
+    let n = x.dim(0)?;
+    let tiles = windows(n).collect::<Vec<_>>();
+    let workers = devices.len().min(tiles.len());
+    if workers <= 1 {
+        return decode(w, x, progress);
+    }
+    let next = AtomicUsize::new(workers);
+    let finished = AtomicUsize::new(0);
+    let mut ordered = vec![Vec::new(); tiles.len()];
+    std::thread::scope(|scope| -> Result<()> {
+        let mut handles = Vec::new();
+        let (next, finished, tiles) = (&next, &finished, &tiles);
+        for (rank, dev) in devices.iter().take(workers).enumerate() {
+            let local = w.on(dev);
+            let latent = super::transfer(x, dev)?;
+            handles.push(scope.spawn(move || -> Result<_> {
+                let decoder = Network::load(&local, false)?;
+                let mut completed = Vec::new();
+                let mut index = rank;
+                while let Some((range, crop)) = tiles.get(index) {
+                    completed.push((index, decode_tile(&decoder, &latent, range, crop)?));
+                    let done = finished.fetch_add(crop.len(), Ordering::Relaxed) + crop.len();
+                    progress.fetch_max(85 + (14 * done / (n * HOP)) as u8, Ordering::Relaxed);
+                    index = next.fetch_add(1, Ordering::Relaxed);
+                }
+                Ok(completed)
+            }));
+        }
+        for handle in handles {
+            for (i, pcm) in handle
+                .join()
+                .map_err(|_| candle_core::Error::Msg("ACE-Step decoder worker failed".into()))??
+            {
+                ordered[i] = pcm;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(ordered.concat())
 }
 
 #[cfg(test)]

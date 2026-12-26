@@ -261,6 +261,7 @@ export interface CleanPartialsResult {
 
 export interface Catalog {
   localDevice?: string;
+  acePrecision?: string;
   cudaCompiled?: boolean;
   families: CatalogFamily[];
   live: 'ready' | 'scanning' | 'unavailable';

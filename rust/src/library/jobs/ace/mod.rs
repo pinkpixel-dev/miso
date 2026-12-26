@@ -11,6 +11,8 @@ use std::{
 mod attention;
 mod cover;
 mod dit;
+mod lyrics;
+mod presence;
 mod remix;
 mod vae;
 mod weights;
@@ -155,6 +157,20 @@ pub(super) fn validate(task: &str, p: &mut Value) -> Result<(), Error> {
 fn inputs(p: &Value, instruction: &str) -> (String, String) {
     let prompt = field(p, "prompt", "");
     let lyrics = field(p, "lyrics", "[Instrumental]");
+    let mut prompt = prompt.to_string();
+    if !lyrics.eq_ignore_ascii_case("[instrumental]") {
+        let style = match field(p, "vocalStyle", "original") {
+            "clear" => "clear close-miked lead vocal, precise diction, natural phrasing, sparse backing, dry studio vocals",
+            "warm" => "warm intimate lead vocal, natural breath and dynamics, smooth legato, soft backing, gentle room ambience",
+            _ => "",
+        };
+        if !style.is_empty() {
+            if !prompt.is_empty() {
+                prompt.push_str(", ");
+            }
+            prompt.push_str(style);
+        }
+    }
     let language = if lyrics == "[Instrumental]" {
         "unknown"
     } else {
@@ -211,11 +227,32 @@ fn cache_bytes(dev: &Device) -> candle_core::Result<usize> {
     Ok(mib * 1024 * 1024)
 }
 
+// Device-to-host staging also works on PCIe systems without peer access.
+// Only activations cross shards. Each card owns its cached weights.
+fn transfer(t: &Tensor, dst: &Device) -> candle_core::Result<Tensor> {
+    if t.device().same_device(dst) {
+        return Ok(t.clone());
+    }
+    t.to_device(&Device::Cpu)?.to_device(dst)
+}
+
 pub(super) fn render(
     dir: &FsPath,
     p: &Value,
     source: Option<remix::Source>,
     progress: &AtomicU8,
+) -> Result<Vec<f32>, Error> {
+    let devices = local::ace_devices()
+        .map_err(|e| failed(&format!("Local ACE-Step device initialization failed: {e}")))?;
+    render_on(dir, p, source, progress, &devices)
+}
+
+fn render_on(
+    dir: &FsPath,
+    p: &Value,
+    source: Option<remix::Source>,
+    progress: &AtomicU8,
+    devices: &[Device],
 ) -> Result<Vec<f32>, Error> {
     let files = PACKAGE.files;
     let tokenizer = tokenizers::Tokenizer::from_bytes(files[0].read(&dir.join(files[0].name))?)
@@ -247,6 +284,7 @@ pub(super) fn render(
         let prefix = words.split_once("# Lyric\n").ok_or_else(missing)?.0;
         Some(tokenize(format!("{prefix}# Lyric\n"), "language", 64)?.len())
     };
+    let offset = words.len() - "<|endoftext|>".len() - sung.len();
     let words = tokenize(words, "lyrics", 2048)?;
     let lyric_range = lyrics_start.map_or(0..0, |start| start..words.len().saturating_sub(1));
     let focus = p["lyricFocus"].as_f64().unwrap_or(1.);
@@ -255,13 +293,22 @@ pub(super) fn render(
         Some(s) => s.frames(),
         None => p["durationSeconds"].as_u64().ok_or_else(missing)? as usize * 25,
     };
+    let span = source.as_ref().map_or(0..frames, remix::Source::vocal_span);
+    let timing = lyrics::Timing::new(
+        sung,
+        offset,
+        words.get_offsets(),
+        span,
+        p["lyricTiming"].as_f64().unwrap_or(0.) as f32,
+    );
     let seed = p["seed"].as_u64().ok_or_else(missing)?;
     let infer = || -> candle_core::Result<Vec<f32>> {
-        let dev = local::device()?;
-        let mut budget = cache_bytes(&dev)?;
+        let dev = devices[0].clone();
+        let budget = cache_bytes(&dev)?;
         let silence = silence(raw, &dev)?;
         let qwen = Weights::open(dir, &files[2], &dev)?;
         let mut w = Weights::open(dir, &files[3], &dev)?;
+        w.configure_precision()?;
         let decoder = Weights::open(dir, &files[4], &dev)?;
         progress.store(3, Ordering::Relaxed);
         let cond = dit::condition(&qwen, &w, caption.get_ids(), words.get_ids(), &silence)?;
@@ -270,18 +317,26 @@ pub(super) fn render(
             None => dit::Context::full(silence.narrow(0, 0, frames)?)?,
         };
         progress.store(18, Ordering::Relaxed);
-        let mut cond = attention::Condition::new(cond, lyric_range, focus, &mut budget)?;
-        w.cache_decoder(budget);
-
-        let x = dit::sample(&w, &mut cond, context, seed, progress)?;
+        let cond = attention::Condition::new(
+            cond,
+            lyric_range,
+            focus,
+            timing.as_ref(),
+            frames.div_ceil(2),
+        )?;
+        let shards = dit::shards(&w, &cond, devices, frames, budget)?;
+        let x = dit::sample(&w, shards, context, seed, progress)?;
         drop(w);
         drop(cond);
-        vae::decode(&decoder, &x, progress)
+        vae::decode_on(&decoder, &x, progress, devices)
     };
-    let audio = infer().map_err(|e| {
+    let mut audio = infer().map_err(|e| {
         tracing::error!("ACE-Step: {e}");
         failed(&format!("Local ACE-Step generation failed: {e}"))
     })?;
+    if !sung.is_empty() && !sung.eq_ignore_ascii_case("[instrumental]") {
+        presence::apply(&mut audio, p["vocalPresence"].as_f64().unwrap_or(0.));
+    }
     if audio.len() != frames * 1920 * 2 || audio.iter().any(|x| !x.is_finite()) {
         return Err(failed("Invalid ACE-Step waveform"));
     }
@@ -304,6 +359,25 @@ mod tests {
             .unwrap();
         assert_eq!(p["lyrics"],"[Chorus]\nFirst line\n[Verse]\nAnother line\n[Chorus]\nSecond line\nThird line\n[Chorus]\nSecond line\nThird line");
         assert_eq!(task.validate(&p).unwrap(), p);
+    }
+    #[test]
+    fn vocal_direction_preserves_words_and_skips_instrumentals() {
+        let original = json!({"prompt":"jazz","lyrics":"[Verse]\nAf en toe"});
+        let (caption, words) = inputs(&original, "task");
+        for (style, description) in [("clear", "precise diction"), ("warm", "smooth legato")] {
+            let mut p = original.clone();
+            p["vocalStyle"] = json!(style);
+            let (directed, sung) = inputs(&p, "task");
+            assert!(directed.contains(description));
+            assert!(directed.contains("jazz"));
+            assert!(!caption.contains(description));
+            assert_eq!(words, sung);
+            p["lyrics"] = json!("");
+            assert_eq!(
+                inputs(&p, "task"),
+                inputs(&json!({"prompt":"jazz"}), "task")
+            );
+        }
     }
     #[test]
     fn captions_and_lyrics_are_separate() {
@@ -339,7 +413,13 @@ mod tests {
                 "language":"en","bpm":110,"durationSeconds":seconds,"seed":234
             }))
             .unwrap();
+        let start = std::time::Instant::now();
         let pcm = render(FsPath::new(&dir), &params, None, &AtomicU8::new(0)).unwrap();
+        let elapsed = start.elapsed().as_secs_f64();
+        eprintln!(
+            "ACE-Step rendered {seconds} s in {elapsed:.2} s ({:.2}x real time)",
+            seconds.parse::<f64>().unwrap() / elapsed
+        );
         assert_eq!(pcm.len(), seconds.parse::<usize>().unwrap() * 96000);
         assert!(pcm.iter().any(|x| x.abs() > 0.001));
         assert!(pcm
@@ -348,6 +428,33 @@ mod tests {
             .iter()
             .any(|x| (x[0] - x[1]).abs() > 0.00001));
     }
+    #[test]
+    #[ignore = "requires the pinned ACE-Step package in MISO_ACE_DIR"]
+    fn ace_checkpoint_sharded_replay() {
+        let dir = std::env::var_os("MISO_ACE_DIR").unwrap();
+        let params = registry::task(TASK, ID)
+            .unwrap()
+            .validate(&json!({
+                "prompt":"soft acoustic guitar with a solo singer",
+                "lyrics":"[Verse]\nMorning finds my window open\nSunlight paints the air",
+                "language":"en","bpm":110,"durationSeconds":5,"seed":234,
+                "lyricTiming":1,"vocalStyle":"clear"
+            }))
+            .unwrap();
+        // Exercise layer ownership, both K/V caches and concurrent decoder
+        // workers on CPU even when NVIDIA devices are not attached.
+        let run = |devices: &[Device]| {
+            let progress = AtomicU8::new(0);
+            let pcm = render_on(FsPath::new(&dir), &params, None, &progress, devices).unwrap();
+            assert_eq!(progress.load(Ordering::Relaxed), 99);
+            assert_eq!(pcm.len(), 5 * 96000);
+            pcm
+        };
+        let single = run(&[Device::Cpu]);
+        let dual = run(&[Device::Cpu, Device::Cpu]);
+        assert!(single == dual, "CPU shard scheduling changed the waveform");
+    }
+
     // Independent NumPy calculation with a single channel-first forward
     // pass over all 65 frames. Check both channels across the chunk seam.
     #[test]

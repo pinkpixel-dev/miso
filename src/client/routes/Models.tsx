@@ -97,6 +97,9 @@ export function Models() {
           {catalog.localDevice && (
             <p className="mt-1 text-sm text-ink-muted">
               Local inference is configured for {catalog.localDevice.toUpperCase()}.
+              {catalog.localDevice.startsWith('cuda:') && catalog.localDevice.includes(',') &&
+                ' ACE-Step splits diffusion layers and decodes audio across these GPUs. Other Rust models use the first GPU.'}
+              {catalog.acePrecision === 'bf16' && ' ACE-Step uses BF16 for diffusion projections.'}
               {catalog.localDevice.startsWith('cuda') && !catalog.cudaCompiled &&
                 ' This build lacks CUDA support. Use the CUDA image or select CPU.'}
             </p>

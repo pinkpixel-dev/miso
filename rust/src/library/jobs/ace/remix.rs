@@ -76,6 +76,14 @@ impl Source {
             strength: p["strength"].as_f64().unwrap_or(1.),
         })
     }
+    pub fn vocal_span(&self) -> Range<usize> {
+        match &self.edit {
+            Some(edit) => {
+                (edit.start - self.window.start) / HOP..(edit.end - self.window.start).div_ceil(HOP)
+            }
+            None => 0..self.frames(),
+        }
+    }
     pub fn frames(&self) -> usize {
         self.window.len().div_ceil(HOP)
     }

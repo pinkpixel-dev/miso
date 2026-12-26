@@ -577,6 +577,10 @@ async fn ace_step_keeps_full_song_settings_and_rejects_broken_weights_locally() 
     for invalid in [
         json!({"prompt":" "}),
         json!({"prompt":"jazz","durationSeconds":4}),
+        json!({"prompt":"jazz","vocalStyle":"invalid"}),
+        json!({"prompt":"jazz","lyricTiming":-0.1}),
+        json!({"prompt":"jazz","lyricTiming":2.1}),
+        json!({"prompt":"jazz","vocalPresence":4}),
         json!({"prompt":"jazz","durationSeconds":301}),
         json!({"prompt":"jazz","durationSeconds":120.5}),
         json!({"prompt":"jazz","bpm":90.3}),
@@ -607,7 +611,7 @@ async fn ace_step_keeps_full_song_settings_and_rejects_broken_weights_locally() 
         .find(|v| v["id"] == id)
         .unwrap();
     assert_eq!(family["packages"][0]["partial"], true);
-    let params = json!({"prompt":"soft folk duet","lyricFocus":1.25,"durationSeconds":300,"lyrics":"[Verse]\nMorning finds my window open","language":"en","bpm":106,"keyscale":"D major","timesignature":"4","seed":234});
+    let params = json!({"prompt":"soft folk duet","lyricFocus":1.25,"lyricTiming":0.8,"vocalStyle":"clear","vocalPresence":1.5,"durationSeconds":300,"lyrics":"[Verse]\nMorning finds my window open","language":"en","bpm":106,"keyscale":"D major","timesignature":"4","seed":234});
     let job = f.api("POST", &path, body(params.clone()), 201).await;
     library::jobs::start(f.state.clone()).await.unwrap();
     let result = done(&f, &p, &job["id"]).await;
@@ -647,7 +651,9 @@ async fn local_ace_remix_validates_source_and_persists_lineage() {
             .any(|v| v["name"] == "steps"));
         let fields = t["modelFields"][model].as_array().unwrap();
         assert!(!fields.iter().any(|v| v["name"] == "steps"));
-        assert!(fields.iter().any(|v| v["name"] == "lyricFocus"));
+        for name in ["lyricFocus", "lyricTiming", "vocalStyle", "vocalPresence"] {
+            assert!(fields.iter().any(|v| v["name"] == name));
+        }
     }
     let item = f.upload(&p, wav(1, 8000, &vec![1000; 16000])).await;
     let short = f.upload(&p, wav(1, 8000, &[0, 0])).await;

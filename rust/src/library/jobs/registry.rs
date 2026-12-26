@@ -38,7 +38,19 @@ pub(in crate::library) fn remix_fields(base: &Value) -> Vec<Value> {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|v| matches!(v["name"].as_str(), Some("language" | "lyricFocus" | "seed")))
+            .filter(|v| {
+                matches!(
+                    v["name"].as_str(),
+                    Some(
+                        "language"
+                            | "lyricFocus"
+                            | "seed"
+                            | "lyricTiming"
+                            | "vocalStyle"
+                            | "vocalPresence"
+                    )
+                )
+            })
             .cloned(),
     );
     fields

@@ -34,26 +34,108 @@ pub(super) fn package(id: &str) -> Option<&'static Package> {
         .find(|p| p.id == id)
 }
 
-pub(super) fn device() -> candle_core::Result<candle_core::Device> {
-    let name = std::env::var("MISO_DEVICE").unwrap_or_else(|_| "cpu".to_string());
+fn gpu_indices(name: &str) -> candle_core::Result<Vec<usize>> {
     if name == "cpu" {
-        return Ok(candle_core::Device::Cpu);
+        return Ok(vec![]);
     }
-    let index = if name == "cuda" {
-        Some(0)
-    } else {
-        name.strip_prefix("cuda:")
-            .and_then(|s| s.parse::<usize>().ok())
+    if name == "cuda" {
+        return Ok(vec![0]);
+    }
+    let Some(list) = name.strip_prefix("cuda:") else {
+        candle_core::bail!("MISO_DEVICE must be cpu, cuda or cuda:N[,N...]")
     };
-    let Some(index) = index else {
-        candle_core::bail!("MISO_DEVICE must be cpu, cuda or cuda:N")
-    };
+    let mut indices = Vec::new();
+    for item in list.split(',') {
+        let Ok(index) = item.parse::<usize>() else {
+            candle_core::bail!("Invalid NVIDIA index in MISO_DEVICE: {item:?}")
+        };
+        if !item.bytes().all(|b| b.is_ascii_digit())
+            || index > i32::MAX as usize
+            || indices.contains(&index)
+        {
+            candle_core::bail!("MISO_DEVICE requires distinct, non-negative NVIDIA indices")
+        }
+        indices.push(index);
+        if indices.len() > 24 {
+            candle_core::bail!("ACE-Step supports up to 24 GPUs")
+        }
+    }
+    Ok(indices)
+}
+
+fn cuda(index: usize) -> candle_core::Result<candle_core::Device> {
     #[cfg(feature = "cuda")]
     {
         candle_core::Device::new_cuda(index)
+            .map_err(|e| candle_core::Error::Msg(format!("Cannot initialize cuda:{index}: {e}")))
     }
     #[cfg(not(feature = "cuda"))]
     candle_core::bail!("Rebuild with --features cuda for MISO_DEVICE=cuda:{index}")
+}
+
+fn configured_gpus() -> candle_core::Result<Vec<usize>> {
+    gpu_indices(&std::env::var("MISO_DEVICE").unwrap_or_else(|_| "cpu".into()))
+}
+
+// Models that do not support sharding use the primary device.
+pub(super) fn device() -> candle_core::Result<candle_core::Device> {
+    match configured_gpus()?.first() {
+        Some(&index) => cuda(index),
+        None => Ok(candle_core::Device::Cpu),
+    }
+}
+
+pub(super) fn ace_devices() -> candle_core::Result<Vec<candle_core::Device>> {
+    let indices = configured_gpus()?;
+    if indices.is_empty() {
+        return Ok(vec![candle_core::Device::Cpu]);
+    }
+    let devices = indices
+        .into_iter()
+        .map(cuda)
+        .collect::<candle_core::Result<Vec<_>>>()?;
+    #[cfg(feature = "cuda")]
+    for device in &devices {
+        if let candle_core::Device::Cuda(gpu) = device {
+            let stream = gpu.cuda_stream();
+            let ctx = stream.context();
+            let (major, minor) = ctx.compute_capability().map_err(candle_core::Error::wrap)?;
+            tracing::info!(
+                ordinal = ctx.ordinal(),
+                major,
+                minor,
+                "ACE-Step CUDA device"
+            );
+            if major < 8 && std::env::var("MISO_ACE_PRECISION").as_deref() == Ok("bf16") {
+                candle_core::bail!(
+                    "ACE-Step BF16 requires compute capability 8.0 or newer on every GPU"
+                )
+            }
+        }
+    }
+    Ok(devices)
+}
+
+#[cfg(test)]
+#[test]
+fn gpu_order_is_explicit_and_invalid_lists_fail() {
+    assert!(gpu_indices("cpu").unwrap().is_empty());
+    assert_eq!(gpu_indices("cuda").unwrap(), [0]);
+    assert_eq!(gpu_indices("cuda:3,1,0").unwrap(), [3, 1, 0]);
+    for name in [
+        "cuda:",
+        "cuda:0,0",
+        "cuda:0,00",
+        "cuda:0,",
+        "cuda:0,-1",
+        "cuda:0,abc",
+        "cuda:0,2147483648",
+        "cpu,1",
+    ] {
+        assert!(gpu_indices(name).is_err(), "{name}");
+    }
+    let ids = (0..25).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    assert!(gpu_indices(&format!("cuda:{ids}")).is_err());
 }
 
 impl FileSpec {

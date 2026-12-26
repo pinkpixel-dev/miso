@@ -131,9 +131,55 @@ impl Context {
         })
     }
 }
+const DEPTH: usize = 24;
+
+pub struct Shard {
+    weights: Weights,
+    layers: std::ops::Range<usize>,
+    positions: Positions,
+    cond: Condition,
+}
+
+fn layer_range(rank: usize, count: usize) -> std::ops::Range<usize> {
+    rank * DEPTH / count..(rank + 1) * DEPTH / count
+}
+
+pub fn shards(
+    w: &Weights,
+    cond: &Condition,
+    devices: &[candle_core::Device],
+    frames: usize,
+    budget: usize,
+) -> Result<Vec<Shard>> {
+    devices
+        .iter()
+        .enumerate()
+        .map(|(rank, dev)| {
+            let layers = layer_range(rank, devices.len());
+            let mut available = budget;
+            let cond = cond.shard(dev, layers.clone(), &mut available)?;
+            let mut weights = w.on(dev);
+            weights.cache_decoder(available);
+            let positions = Positions::new(frames.div_ceil(2), dev, Mask::Local)?;
+            tracing::info!(
+                ?dev,
+                ?layers,
+                cache_mib = budget >> 20,
+                "ACE-Step diffusion shard"
+            );
+            Ok(Shard {
+                weights,
+                layers,
+                positions,
+                cond,
+            })
+        })
+        .collect()
+}
+
 pub fn sample(
     w: &Weights,
-    cond: &mut Condition,
+    mut shards: Vec<Shard>,
     context: Context,
     seed: u64,
     progress: &AtomicU8,
@@ -143,7 +189,6 @@ pub fn sample(
     let selected = context.mask.to_dtype(DType::U8)?;
     let repaint = context.repaint;
     let context = Tensor::cat(&[context.source, context.mask], 1)?;
-    let pos = Positions::new(n.div_ceil(2), &w.device, Mask::Local)?;
     let kernel = |name: &str| w.get(name)?.transpose(1, 2)?.contiguous()?.flatten_from(1);
     let input = kernel("decoder.proj_in.1.weight")?.t()?;
     let output = kernel("decoder.proj_out.1.weight")?;
@@ -166,13 +211,26 @@ pub fn sample(
         let mut h = patch(&context, &x)?
             .matmul(&input)?
             .broadcast_add(&w.get("decoder.proj_in.1.bias")?)?;
-        for i in 0..24 {
-            h = layer(w, i, h, cond, &proj, &pos)?;
-            progress.store(
-                18 + ((step * 24 + i + 1) * 67 / (24 * (8 - start))) as u8,
-                Ordering::Relaxed,
-            );
+        for shard in &mut shards {
+            let dev = &shard.weights.device;
+            h = super::transfer(&h, dev)?;
+            let projection = super::transfer(&proj, dev)?;
+            for i in shard.layers.clone() {
+                h = layer(
+                    &shard.weights,
+                    i,
+                    h,
+                    &mut shard.cond,
+                    &projection,
+                    &shard.positions,
+                )?;
+                progress.store(
+                    18 + ((step * DEPTH + i + 1) * 67 / (DEPTH * (8 - start))) as u8,
+                    Ordering::Relaxed,
+                );
+            }
         }
+        h = super::transfer(&h, &w.device)?;
         let m = w
             .get("decoder.scale_shift_table")?
             .squeeze(0)?
@@ -194,6 +252,21 @@ pub fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn contiguous_shards_cover_every_layer_once() {
+        for count in 1..=DEPTH {
+            let ranges = (0..count)
+                .map(|i| layer_range(i, count))
+                .collect::<Vec<_>>();
+            assert!(ranges
+                .iter()
+                .all(|r| !r.is_empty() && r.len() <= DEPTH.div_ceil(count)));
+            assert_eq!(
+                ranges.into_iter().flatten().collect::<Vec<_>>(),
+                (0..DEPTH).collect::<Vec<_>>()
+            );
+        }
+    }
     #[test]
     fn seeded_noise_and_odd_patch_padding() {
         let noise = gaussian(7, 125);

@@ -477,7 +477,7 @@ export function GeneratePanel({
       {chosenModel === 'rust-ace-step-turbo' && (
         <p className="text-sm text-ink-muted">
           Use [Verse] and [Chorus] sections. Put [Repeat Chorus] on its own line to sing the last chorus again.
-          Try Lyric focus under Advanced options if words drop out. Leave lyrics blank for an instrumental.
+          If the singer skips lines, try Line timing under Advanced options. Leave lyrics blank for an instrumental.
         </p>
       )}
       {chosenModel === 'rust-musicgen-small' && (

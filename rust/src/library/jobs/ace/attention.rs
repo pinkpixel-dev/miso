@@ -117,7 +117,11 @@ fn attend(q: &Tensor, k: &Tensor, v: &Tensor, mask: Mask, offsets: &[Tensor]) ->
         } else {
             start / TILE
         }) {
-            scores = scores.broadcast_add(offset)?;
+            if offset.rank() == 2 && matches!(mask, Mask::Full) {
+                scores = scores.broadcast_add(&offset.narrow(0, start, end - start)?)?;
+            } else {
+                scores = scores.broadcast_add(offset)?;
+            }
         }
         out.push(
             softmax_last_dim(&scores)?
@@ -182,6 +186,7 @@ pub fn attention(
 pub struct Condition {
     hidden: Tensor,
     bias: Option<Tensor>,
+    first: usize,
     layers: Vec<Option<(Tensor, Tensor)>>,
 }
 impl Condition {
@@ -189,38 +194,60 @@ impl Condition {
         hidden: Tensor,
         words: std::ops::Range<usize>,
         focus: f64,
-        budget: &mut usize,
+        timing: Option<&super::lyrics::Timing>,
+        queries: usize,
     ) -> Result<Self> {
         let n = hidden.dim(0)?;
-        let per_layer = 2 * 2048 * n * 4;
-        let count = (*budget / per_layer).min(24);
-        *budget -= count * per_layer;
         // Adding log(focus) before softmax scales only the odds of attending
         // to lyric content. Caption, language prefix and timbre stay neutral.
-        let bias = if words.is_empty() || focus == 1. {
+        let bias = if words.is_empty() || (focus == 1. && timing.is_none()) {
             None
         } else {
             let mut offsets = vec![0f32; n];
             offsets[words].fill(focus.ln() as f32);
-            Some(Tensor::from_vec(offsets, n, hidden.device())?)
+            Some(match timing {
+                Some(plan) => plan.bias(queries, &offsets, hidden.device())?,
+                None => Tensor::from_vec(offsets, n, hidden.device())?,
+            })
         };
         Ok(Self {
             hidden,
             bias,
+            first: 0,
+            layers: vec![],
+        })
+    }
+    pub fn shard(
+        &self,
+        device: &Device,
+        layers: std::ops::Range<usize>,
+        budget: &mut usize,
+    ) -> Result<Self> {
+        let per_layer = 2 * 2048 * self.hidden.dim(0)? * 4;
+        let count = (*budget / per_layer).min(layers.len());
+        *budget -= count * per_layer;
+        Ok(Self {
+            hidden: super::transfer(&self.hidden, device)?,
+            bias: self
+                .bias
+                .as_ref()
+                .map(|t| super::transfer(t, device))
+                .transpose()?,
+            first: layers.start,
             layers: vec![None; count],
         })
     }
     pub fn cross(&mut self, w: &Weights, x: &Tensor, i: usize) -> Result<Tensor> {
         let key = format!("decoder.layers.{i}.cross_attn");
         let q = project(w, &key, x, "q", 16, None)?;
-        let (k, v) = if let Some(Some(kv)) = self.layers.get(i) {
+        let (k, v) = if let Some(Some(kv)) = self.layers.get(i - self.first) {
             kv.clone()
         } else {
             let kv = (
                 project(w, &key, &self.hidden, "k", 8, None)?,
                 project(w, &key, &self.hidden, "v", 8, None)?,
             );
-            if let Some(slot) = self.layers.get_mut(i) {
+            if let Some(slot) = self.layers.get_mut(i - self.first) {
                 *slot = Some(kv.clone())
             }
             kv
@@ -312,7 +339,10 @@ mod tests {
         let dev = &Device::Cpu;
         let t = Tensor::zeros((4, 128), candle_core::DType::F32, dev).unwrap();
         let mut budget = 65537;
-        let cond = Condition::new(t.clone(), 1..3, 2., &mut budget).unwrap();
+        let cond = Condition::new(t.clone(), 1..3, 2., None, 0)
+            .unwrap()
+            .shard(dev, 12..24, &mut budget)
+            .unwrap();
         assert_eq!((cond.layers.len(), budget), (1, 1));
         let q = t.unsqueeze(0).unwrap();
         let v = Tensor::new(&[[[0f32], [1.], [1.], [0.]]], dev).unwrap();

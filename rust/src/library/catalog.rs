@@ -76,6 +76,7 @@ pub async fn catalog(State(s): State<AppState>) -> ResultJson {
         let mut result:Value=serde_json::from_str(include_str!("../../registry/catalog.json")).map_err(internal)?;
         result["backendUrl"]=json!(url);
         result["localDevice"]=json!(std::env::var("MISO_DEVICE").unwrap_or_else(|_|"cpu".to_string()));
+        result["acePrecision"]=json!(std::env::var("MISO_ACE_PRECISION").unwrap_or_else(|_|"f32".to_string()));
         result["cudaCompiled"]=json!(cfg!(feature="cuda"));
         result["live"]=match &live{
             Status::Ready(_)=>json!("ready"),
