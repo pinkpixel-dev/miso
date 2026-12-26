@@ -1,8 +1,10 @@
+mod migrations;
+mod settings;
 use axum::{extract::{Query, State}, http::StatusCode, routing::get, Json, Router};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{env, net::SocketAddr, path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
+use std::{env, path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
 use tower_http::services::{ServeDir, ServeFile};
 
 #[derive(Clone)]
@@ -35,7 +37,10 @@ async fn health(State(state): State<AppState>) -> (StatusCode, Json<Health>) {
 }
 
 async fn backend_status(State(state): State<AppState>, Query(query): Query<BackendQuery>) -> Json<Value> {
-    let base = query.url.unwrap_or_else(|| state.backend_url.clone());
+    let base = match query.url.filter(|v| !v.trim().is_empty()) {
+        Some(url) => url,
+        None => settings::get_settings(State(state.clone())).await.ok().and_then(|v| v.0["backendUrl"].as_str().map(str::to_owned)).unwrap_or_else(|| state.backend_url.clone()),
+    };
     let base = base.trim_end_matches('/');
     let start = Instant::now();
     let response = state.client.get(format!("{base}/health")).send().await;
@@ -62,9 +67,10 @@ async fn backend_status(State(state): State<AppState>, Query(query): Query<Backe
 
 fn initialize_database(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
-    let db = Connection::open(path)?;
+    let mut db = Connection::open(path)?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", "ON")?;
+    migrations::migrate(&mut db)?;
     Ok(())
 }
 
@@ -84,6 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let assets = PathBuf::from(env::var("MISO_CLIENT_DIR").unwrap_or_else(|_| "./dist/client".into()));
     let app = Router::new()
         .route("/api/health", get(health))
+        .route("/api/settings", get(settings::get_settings).put(settings::put_settings))
         .route("/api/backend/status", get(backend_status))
         .fallback_service(ServeDir::new(&assets).not_found_service(ServeFile::new(assets.join("index.html"))))
         .with_state(state);
