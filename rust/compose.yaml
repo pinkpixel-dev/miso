@@ -1,0 +1,12 @@
+name: miso-rust
+services:
+  studio:
+    build:
+      context: ..
+      dockerfile: rust/Dockerfile
+    ports:
+      - "127.0.0.1:5172:5171"
+    volumes:
+      - library:/data
+volumes:
+  library:

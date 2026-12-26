@@ -1,3 +1,5 @@
+> **Rust preview** · [Run the local audio library](rust/README.md) on port 5172 with `docker compose -f rust/compose.yaml up --build -d`. It runs without audio.cpp. The instructions below describe the original studio, which still handles AI generation.
+
 <p align="center">
   <img src="logo.png" alt="Miso logo" width="300">
 </p>

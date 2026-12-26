@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { randomUUID } from 'node:crypto';
-import type { ApiError, Asset, Job, StudioTask } from '../../shared/types.ts';
+import type { ApiError, Asset, Job } from '../../shared/types.ts';
 import { findPackage } from '../catalog/registry.ts';
 import { readAsset } from '../db/assets.ts';
 import { db } from '../db/index.ts';
@@ -11,13 +11,11 @@ import { unloadAll } from '../jobs/residency.ts';
 import { parseOriginalPrompt, parseStudioState, parseTitle } from '../jobs/studioState.ts';
 import { wake } from '../jobs/worker.ts';
 import {
-  familiesOf,
   familyList,
   findTask,
-  listTasks,
+  studioTasks,
   packageRunsTask,
   roleIsRequired,
-  taskPackageIds,
   validateParams,
 } from '../tasks/registry.ts';
 
@@ -31,25 +29,7 @@ import {
  */
 export const jobRoutes = new Hono();
 
-jobRoutes.get('/tasks', (c) =>
-  c.json<StudioTask[]>(
-    listTasks().map((task) => ({
-      id: task.id,
-      guidedPrompt: task.guidedPrompt ?? true,
-      surface: task.surface,
-      label: task.label,
-      shortLabel: task.shortLabel,
-      summary: task.summary,
-      families: familiesOf(task),
-      vocals: task.vocals,
-      packageIds: taskPackageIds(task),
-      inputRoles: task.inputRoles,
-      inputRoleLabels: task.inputRoleLabels,
-      optionalInputRoles: task.optionalInputRoles,
-      fields: task.fields,
-    })),
-  ),
-);
+jobRoutes.get('/tasks', (c) => c.json(studioTasks()));
 
 jobRoutes.get('/projects/:id/jobs', (c) => {
   const projectId = c.req.param('id');

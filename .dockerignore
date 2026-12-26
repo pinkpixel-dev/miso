@@ -33,3 +33,5 @@ vitest.setup.ts
 .env
 .env.local
 .DS_Store
+
+rust/target
