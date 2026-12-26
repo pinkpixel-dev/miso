@@ -12,6 +12,33 @@ docker compose -f rust/compose.yaml up --build -d
 
 Open [the Rust preview](http://127.0.0.1:5172). Create a project, import a WAV, play it from Library, then choose **Export as WAV** to save the original bytes. An offline audio.cpp banner is expected. The preview stores files in its own named volume. Stop it with `docker compose -f rust/compose.yaml down`. The volume stays in place.
 
+## Generate a song with vocals
+
+1. In **Models**, install **ACE-Step 1.5 Turbo · Rust**. Allow at least 6.34 GB for the five pinned files. No Python runtime, audio.cpp server or separate planning model is needed for this mode.
+2. In a project's **Create** view, choose **ACE-Step 1.5 Turbo · Rust**. Use **Custom** to describe genre, instruments and voice, or choose a vocal mode under **Guided**. Paste your lyrics with section headings such as `[Verse]` and `[Chorus]`. Write repeated sections out in full. Set **Vocal language** to the language of your lyrics, for example `en`. For an instrumental, leave lyrics empty and describe an instrumental.
+3. Start with 5 seconds to check the installation. Set the duration to fit the words for the full take. Choose **Generate**, follow progress in the queue and play the 48 kHz stereo WAV in the library. A new duration generates a fresh performance. Long CPU jobs can be slow and only queued jobs can be cancelled.
+
+The local task `generate.acestep` requires model ID `rust-ace-step-turbo`. It accepts whole durations of 5–300 seconds (default 180), optional BPM (40–220), key, meter and a 32-bit unsigned seed. The library saves a random seed when you leave it blank. The caption and lyrics have separate limits of 256 and 2,048 tokens including formatting. Input is rejected if it exceeds either budget. Vocal delivery, lyric alignment and musical details can vary.
+
+The Rust worker runs Qwen3 caption encoding, separate lyric and timbre encoders, eight Turbo diffusion steps across the whole track and an Oobleck decoder. Attention runs in tiles. The decoder uses surrounding context for each section and discards the overlap. The worker reads BF16 weights a layer at a time and computes in F32. Use fast local storage. The model is read repeatedly during generation.
+
+### Offline ACE-Step installation
+
+Copy these paths from [the pinned ACE-Step release](https://huggingface.co/ACE-Music/Ace-Step1.5/tree/19671f406d603126926c1b7e2adc169acbcade22) under `$MISO_DATA_DIR/models/ace-step-1.5/` (Compose uses `/data` as its data root). Preserve the subdirectories. The app checks each file's SHA-256 before inference.
+
+- `Qwen3-Embedding-0.6B/tokenizer.json`
+- `Qwen3-Embedding-0.6B/model.safetensors`
+- `acestep-v15-turbo/silence_latent.pt`
+- `acestep-v15-turbo/model.safetensors`
+- `vae/diffusion_pytorch_model.safetensors`
+
+To exercise the pinned model directly, run the optional integration tests. They check the decoded length, finite samples, signal and stereo difference. Set `MISO_ACE_SECONDS=180` to exercise the three-minute path.
+
+```sh
+MISO_ACE_DIR="$MISO_DATA_DIR/models/ace-step-1.5" \
+  cargo test --release --locked --manifest-path rust/Cargo.toml ace_checkpoint -- --ignored --test-threads=1
+```
+
 ## Generate music locally
 
 1. Open **Models** and choose **Install** under **MusicGen Small · Rust**. The installer fetches the tokenizer and checkpoint from Hugging Face, about 2.37 GB in total. Meta publishes [these weights](https://huggingface.co/facebook/musicgen-small) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Use them only for noncommercial purposes. The repository does not bundle the weights.
@@ -69,7 +96,7 @@ MISO_ROFORMER_CHECKPOINT=/absolute/path/to/model.safetensors \
 
 ## NVIDIA acceleration
 
-CPU is the default. CUDA accelerates the MusicGen text encoder, autoregressive decoder and EnCodec waveform decoder, plus the RoFormer transformer. Tokenization, token sampling, WAV I/O and RoFormer FFTs stay on CPU. The worker uses a single device per job. A requested CUDA device must initialize successfully.
+CPU is the default. CUDA accelerates the ACE-Step encoders, diffusion transformer and stereo decoder, the MusicGen text encoder, autoregressive decoder and EnCodec waveform decoder, plus the RoFormer transformer. Tokenization, token sampling, WAV I/O and RoFormer FFTs stay on CPU. The worker uses a single device per job. A requested CUDA device must initialize successfully.
 
 For Docker, install NVIDIA drivers compatible with CUDA 13 and the NVIDIA Container Toolkit. Check the index and compute capability of the GPU you intend to use. Set the build argument to its compute capability without the decimal point. For example, use 86 for 8.6. The following command selects the first card and reuses the normal Rust preview volume.
 
@@ -87,7 +114,7 @@ MISO_DEVICE=cuda:0 MISO_DATA_DIR=./.tmp/rust-preview MISO_PORT=5172 \
   cargo run --locked --release --manifest-path rust/Cargo.toml --features cuda
 ```
 
-Select a different visible GPU with `MISO_DEVICE=cuda:1` or use `MISO_DEVICE=cpu`. To run either numerical checkpoint test on GPU, set `MISO_DEVICE=cuda` and add `--features cuda` before the test name. A Linux CUDA 13 build was compiled and linked for compute capability 8.6. Execution on a physical GPU and the CUDA container remain unverified.
+Select a different visible GPU with `MISO_DEVICE=cuda:1` or use `MISO_DEVICE=cpu`. To run any local checkpoint test on GPU, set `MISO_DEVICE=cuda` and add `--features cuda` before the test name. A Linux CUDA 13 build was compiled and linked for compute capability 8.6. Execution on a physical GPU and the CUDA container remain unverified.
 
 ## Optional model backend
 
@@ -124,7 +151,7 @@ The binary reads `MISO_HOST` (default `127.0.0.1`), `MISO_PORT` (5171), `MISO_DA
 
 Use a **copy** of a stopped Miso instance's complete data directory to try existing projects. Never share a live directory between processes. Startup applies migrations, creates Rust-specific tables for job destinations and pending file removals, retries committed removals and sweeps abandoned UUID upload files. A crash between final file publication and SQL commit can leave an unreferenced file. Startup deliberately leaves unrecognized files alone.
 
-ACE-Step, MiniMax, HeartMuLa, YuE, Stable Audio, other separation models, voice conversion and MuScriptor still depend on audio.cpp. Lyrics assistance is pending. Remote inference accepts up to 512 MiB per response, including base64 overhead. The remote integration has been exercised with a simulated server and recorded fixtures. Local MusicGen and RoFormer inference have been tested on CPU with the actual checkpoints.
+ACE-Step covers, repainting, other ACE-Step variants, MiniMax, HeartMuLa, YuE, Stable Audio, other separation models, voice conversion and MuScriptor still depend on audio.cpp. The local ACE-Step task takes supplied lyrics. Automatic lyric writing is pending. Remote inference accepts up to 512 MiB per response, including base64 overhead. The remote integration has been exercised with a simulated server and recorded fixtures. Local MusicGen and RoFormer inference have been tested on CPU with the actual checkpoints.
 
 ## Development checks
 

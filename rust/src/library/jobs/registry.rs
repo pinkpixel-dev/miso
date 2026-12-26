@@ -24,6 +24,11 @@ pub(super) static PACKAGES: LazyLock<Value> = LazyLock::new(|| {
 });
 
 pub(super) fn task(id: &str, model: &str) -> Result<&'static Task, Error> {
+    if id == ace::TASK && model == ace::ID {
+        static LOCAL: LazyLock<Task> =
+            LazyLock::new(|| serde_json::from_str(ace::SPEC).expect("ACE-Step definition"));
+        return Ok(&LOCAL);
+    }
     if id == musicgen::TASK && model == musicgen::ID {
         static LOCAL: LazyLock<Task> =
             LazyLock::new(|| serde_json::from_str(musicgen::SPEC).expect("MusicGen definition"));
@@ -96,6 +101,9 @@ impl Task {
         }
         if out["cot"] == "off" && out["abc"].as_str().is_some_and(|s| !s.trim().is_empty()) {
             return Err(bad("Enable score planning or clear the score"));
+        }
+        if self.id == ace::TASK {
+            ace::validate(&mut out)?;
         }
         if self.id == musicgen::TASK {
             musicgen::validate(&mut out)?;

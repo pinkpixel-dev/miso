@@ -29,7 +29,7 @@ pub(in crate::library) struct Package {
 }
 
 pub(super) fn package(id: &str) -> Option<&'static Package> {
-    [musicgen::PACKAGE, roformer::install::PACKAGE]
+    [ace::PACKAGE, musicgen::PACKAGE, roformer::install::PACKAGE]
         .into_iter()
         .find(|p| p.id == id)
 }
@@ -185,6 +185,11 @@ impl Package {
             let (file, temp) = temp.into_parts();
             drop(file);
             let target = dir.join(spec.name);
+            let parent = target.parent().ok_or_else(missing)?;
+            fs::create_dir_all(parent).map_err(storage::io_error)?;
+            if parent.is_symlink() {
+                return Err(bad("Unexpected model directory link"));
+            }
             temp.persist_noclobber(&target)
                 .map_err(|e| storage::io_error(e.error))?;
             published.push(tempfile::TempPath::try_from_path(target).map_err(storage::io_error)?);
@@ -210,15 +215,20 @@ impl Package {
         if downloads.get(self.id).is_some_and(|s| s.task.is_some()) {
             return Err(conflict("Stop the download first"));
         }
-        let _guard = s
-            .queue
-            .gpu
-            .try_lock()
+        // An idle worker briefly takes this lock to check the queue again
+        // after marking a job finished. Let that check drain before reporting
+        // a conflict, without waiting for a running render to finish.
+        let _guard = tokio::time::timeout(Duration::from_millis(250), s.queue.gpu.lock())
+            .await
             .map_err(|_| conflict("A job is running"))?;
         let dir = self.dir(s);
         let mut removed = false;
         for spec in self.files {
-            match fs::remove_file(dir.join(spec.name)) {
+            let file = dir.join(spec.name);
+            if file.parent().is_some_and(|p| p.is_symlink()) {
+                return Err(bad("Unexpected model directory link"));
+            }
+            match fs::remove_file(file) {
                 Ok(()) => removed = true,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(storage::io_error(e)),
@@ -296,5 +306,85 @@ impl Package {
             temps.push(temp);
         }
         Ok(temps)
+    }
+}
+
+pub(super) fn generate(
+    db: &mut Connection,
+    root: &FsPath,
+    dir: &FsPath,
+    job: &Value,
+    params: &Value,
+    progress: &std::sync::atomic::AtomicU8,
+) -> Result<(), Error> {
+    let id = super::text(job, "id")?;
+    let p = super::text(job, "projectId")?;
+    let changed = db
+        .execute(
+            "UPDATE jobs SET state='running',updated_at=datetime('now')
+        WHERE id=? AND state='staging'",
+            [&id],
+        )
+        .map_err(internal)?;
+    if changed != 1 {
+        return Err(missing());
+    }
+    let model = super::text(job, "modelId")?;
+    let task = super::text(job, "taskId")?;
+    let (audio, channels, sample_rate) = match model.as_str() {
+        musicgen::ID => (musicgen::render(dir, params, progress)?, 1, 32000),
+        ace::ID => (ace::render(dir, params, progress)?, 2, 48000),
+        _ => return Err(missing()),
+    };
+    progress.store(100, Ordering::Relaxed);
+    let temp = storage::stage(root, &p)?;
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w =
+        hound::WavWriter::new(std::io::BufWriter::new(temp.as_file()), spec).map_err(internal)?;
+    let peak = audio.iter().fold(1f32, |m, x| m.max(x.abs()));
+    for x in audio {
+        w.write_sample((x / peak * 32767.).round() as i16)
+            .map_err(internal)?;
+    }
+    w.finalize().map_err(internal)?;
+    temp.as_file().sync_all().map_err(storage::io_error)?;
+    let label = results::label(job, registry::task(&task, &model)?, None);
+    let output = results::prepare_audio(root, &p, temp, label, None)?;
+    let tx = results::finish(db, &id, &p)?;
+    let mut files = media::Publication::default();
+    output.insert(&tx, &p, Some(&id), "generated", &mut files)?;
+    files.commit(tx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_ace_package_is_published_together_or_rolled_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let package = ace::PACKAGE;
+        let temps = || {
+            package
+                .files
+                .iter()
+                .map(|_| NamedTempFile::new_in(dir).unwrap())
+                .collect()
+        };
+        let last = dir.join(package.files.last().unwrap().name);
+        fs::create_dir_all(last.parent().unwrap()).unwrap();
+        fs::write(&last, "existing").unwrap();
+        assert!(package.publish(dir, temps()).is_err());
+        assert_eq!(fs::read(&last).unwrap(), b"existing");
+        fs::remove_file(last).unwrap();
+        assert!(package.files.iter().all(|f| !dir.join(f.name).exists()));
+        package.publish(dir, temps()).unwrap();
+        assert!(package.files.iter().all(|f| dir.join(f.name).is_file()));
     }
 }

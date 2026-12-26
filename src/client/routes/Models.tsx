@@ -12,7 +12,7 @@ const ENABLE_MANAGEMENT_COMMAND = `docker run -d --name miso-audiocpp --runtime=
   server --ui --ui-management --host 0.0.0.0 --port 8080 --backend cuda`;
 
 function isLocal(id: string) {
-  return id === 'rust-mel-roformer' || id === 'rust-musicgen-small';
+  return id === 'rust-mel-roformer' || id === 'rust-musicgen-small' || id === 'rust-ace-step-turbo';
 }
 
 /**

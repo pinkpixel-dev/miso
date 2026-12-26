@@ -3,6 +3,7 @@ use rusqlite::TransactionBehavior;
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
 
+pub(super) mod ace;
 pub mod backend;
 pub mod installs;
 mod local;

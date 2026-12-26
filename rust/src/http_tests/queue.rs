@@ -556,3 +556,71 @@ async fn local_musicgen_validates_and_keeps_its_seed_offline() {
     .await;
     assert!(!dir.join("tokenizer.json").exists());
 }
+
+#[tokio::test]
+async fn ace_step_keeps_full_song_settings_and_rejects_broken_weights_locally() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let id = "rust-ace-step-turbo";
+    let task = "generate.acestep";
+    let body = |params: Value| json!({"taskId":task,"modelId":id,"params":params});
+    let tasks = f.api("GET", "tasks", Value::Null, 200).await;
+    let spec = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap();
+    assert_eq!(spec["packageIds"], json!([id]));
+    assert_eq!(spec["vocals"], "both");
+    for invalid in [
+        json!({"prompt":" "}),
+        json!({"prompt":"jazz","durationSeconds":4}),
+        json!({"prompt":"jazz","durationSeconds":301}),
+        json!({"prompt":"jazz","durationSeconds":120.5}),
+        json!({"prompt":"jazz","bpm":90.3}),
+        json!({"prompt":"jazz","seed":4294967296u64}),
+        json!({"prompt":"jazz","lyrics":"<|endoftext|>"}),
+        json!({"prompt":"jazz","language":"en\nlyrics"}),
+    ] {
+        f.api("POST", &path, body(invalid), 400).await;
+    }
+    f.api(
+        "POST",
+        &path,
+        json!({"taskId":task,"modelId":MODEL,"params":{"prompt":"test"}}),
+        400,
+    )
+    .await;
+    let folder = f
+        .dir
+        .path()
+        .join("models/ace-step-1.5/Qwen3-Embedding-0.6B");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("tokenizer.json"), "invalid").unwrap();
+    let catalog = f.api("GET", "catalog", Value::Null, 200).await;
+    let family = catalog["families"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == id)
+        .unwrap();
+    assert_eq!(family["packages"][0]["partial"], true);
+    let params = json!({"prompt":"soft folk duet","durationSeconds":300,"lyrics":"[Verse]\nMorning finds my window open","language":"en","bpm":106,"keyscale":"D major","timesignature":"4","seed":234});
+    let job = f.api("POST", &path, body(params.clone()), 201).await;
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let result = done(&f, &p, &job["id"]).await;
+    assert_eq!(result["params"], params);
+    assert_eq!(result["attempts"], 0);
+    assert!(result["error"].as_str().unwrap().contains("checksum"));
+    assert_eq!(result["outputAssetIds"], json!([]));
+    f.api(
+        "DELETE",
+        &format!("catalog/packages/{id}"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(!folder.join("tokenizer.json").exists());
+}

@@ -135,8 +135,8 @@ export function ModelCard({
       <header>
         <h3 className="text-base text-ink">{family.displayName}</h3>
         <p className="mt-1 text-sm text-ink-muted">{family.summary}</p>
-        {family.id === 'rust-musicgen-small' && (
-          <a href="https://huggingface.co/facebook/musicgen-small" target="_blank" rel="noreferrer"
+        {(family.id === 'rust-musicgen-small' || family.id === 'rust-ace-step-turbo') && (
+          <a href={family.id === 'rust-ace-step-turbo' ? 'https://huggingface.co/ACE-Music/Ace-Step1.5' : 'https://huggingface.co/facebook/musicgen-small'} target="_blank" rel="noreferrer"
             className="text-xs text-accent underline underline-offset-4">
             Model card and license
           </a>

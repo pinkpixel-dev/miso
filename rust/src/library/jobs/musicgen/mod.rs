@@ -4,8 +4,8 @@ use super::*;
 use candle_core::DType;
 use candle_nn::VarBuilder;
 use local::{FileSpec, Package};
+use std::path::Path as FsPath;
 use std::sync::atomic::AtomicU8;
-use std::{io::BufWriter, path::Path as FsPath};
 mod codec;
 mod decoder;
 mod text;
@@ -79,7 +79,7 @@ fn infer(
     codec::decode(vb, &codes)
 }
 
-fn render(dir: &FsPath, params: &Value, progress: &AtomicU8) -> Result<Vec<f32>, Error> {
+pub(super) fn render(dir: &FsPath, params: &Value, progress: &AtomicU8) -> Result<Vec<f32>, Error> {
     let read = |f: &FileSpec| f.read(&dir.join(f.name));
     let tokenizer = tokenizers::Tokenizer::from_bytes(read(&PACKAGE.files[0])?)
         .map_err(|_| failed("Cannot load MusicGen tokenizer"))?;
@@ -105,50 +105,6 @@ fn render(dir: &FsPath, params: &Value, progress: &AtomicU8) -> Result<Vec<f32>,
         return Err(failed("Invalid MusicGen waveform"));
     }
     Ok(audio)
-}
-
-pub(super) fn generate(
-    db: &mut Connection,
-    root: &FsPath,
-    dir: &FsPath,
-    job: &Value,
-    params: &Value,
-    progress: &AtomicU8,
-) -> Result<(), Error> {
-    let id = super::text(job, "id")?;
-    let p = super::text(job, "projectId")?;
-    let changed = db
-        .execute(
-            "UPDATE jobs SET state='running',updated_at=datetime('now')
-        WHERE id=? AND state='staging'",
-            [&id],
-        )
-        .map_err(internal)?;
-    if changed != 1 {
-        return Err(missing());
-    }
-    let audio = render(dir, params, progress)?;
-    let temp = storage::stage(root, &p)?;
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 32000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut w = hound::WavWriter::new(BufWriter::new(temp.as_file()), spec).map_err(internal)?;
-    let peak = audio.iter().fold(1f32, |m, x| m.max(x.abs()));
-    for x in audio {
-        w.write_sample((x / peak * 32767.).round() as i16)
-            .map_err(internal)?;
-    }
-    w.finalize().map_err(internal)?;
-    temp.as_file().sync_all().map_err(storage::io_error)?;
-    let label = results::label(job, registry::task(TASK, ID)?, None);
-    let output = results::prepare_audio(root, &p, temp, label, None)?;
-    let tx = results::finish(db, &id, &p)?;
-    let mut files = media::Publication::default();
-    output.insert(&tx, &p, Some(&id), "generated", &mut files)?;
-    files.commit(tx)
 }
 
 #[cfg(test)]

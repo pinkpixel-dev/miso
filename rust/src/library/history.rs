@@ -90,7 +90,9 @@ pub async fn list(State(s): State<AppState>, Path(p): Path<String>) -> ResultJso
     run(s, move |db| {
         let mut rows = select(db, &p, None)?;
         for row in &mut rows {
-            if row["state"] == "running" && row["modelId"] == jobs::musicgen::ID {
+            if row["state"] == "running"
+                && (row["modelId"] == jobs::musicgen::ID || row["modelId"] == jobs::ace::ID)
+            {
                 row["decodedPercent"] = json!(queue
                     .decoded_percent
                     .load(std::sync::atomic::Ordering::Relaxed));
