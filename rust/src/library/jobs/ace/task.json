@@ -207,9 +207,13 @@
         {
           "value": "repair",
           "label": "Auto-repaint errors"
+        },
+        {
+          "value": "verse",
+          "label": "Recover verse lines"
         }
       ],
-      "help": "Requires local Whisper base.en. Quick repair can reduce extra vocals in stereo and restore matching chorus lines without generating new audio. Auto-repaint also tries new vocals. Compare takes can double generation time."
+      "help": "Requires local Whisper base.en. Quick repair can reduce extra vocals in stereo and restore matching chorus lines without generating new audio. Auto-repaint also tries new vocals. Recover verse lines can generate a short replacement for a fully skipped non-chorus line. The voice and backing may change. Compare takes can double generation time."
     },
     {
       "name": "deEss",

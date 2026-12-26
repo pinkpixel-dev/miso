@@ -101,6 +101,56 @@ pub(super) fn mel(samples: &[f32]) -> Vec<f32> {
     out
 }
 
+// An accepted splice can put a syllable at what used to be a quiet
+// window boundary. Search at most a second either side, within the edit.
+// Preserve both outer cuts so recognition of other windows stays cached.
+pub(super) fn repair_cut(
+    pcm: &[f32],
+    left: &std::ops::Range<usize>,
+    right: &std::ops::Range<usize>,
+    edit: &std::ops::Range<usize>,
+) -> usize {
+    const SECOND: usize = 16_000;
+    const HALF: usize = SECOND / 12;
+    const STEP: usize = SECOND / 50;
+    let cut = left.end;
+    if cut * 3 <= edit.start || cut * 3 >= edit.end {
+        return cut;
+    }
+    let a = cut
+        .saturating_sub(SECOND)
+        .max(left.start + 6 * SECOND)
+        .max(right.end.saturating_sub(WINDOW))
+        .max(edit.start.div_ceil(3));
+    let b = (cut + SECOND)
+        .min(left.start + WINDOW)
+        .min(right.end.saturating_sub(6 * SECOND))
+        .min(edit.end / 3);
+    if a > cut || b < cut || a == b {
+        return cut;
+    }
+    let x = mono_window(pcm, a - HALF..b + HALF);
+    let energy = |t: usize| {
+        x[t - a..t - a + 2 * HALF]
+            .iter()
+            .map(|v| v * v)
+            .sum::<f32>()
+    };
+    let current = energy(cut);
+    let mut best = (cut, current);
+    for pos in (a.next_multiple_of(STEP)..=b).step_by(STEP) {
+        let e = energy(pos);
+        if e < best.1 {
+            best = (pos, e);
+        }
+    }
+    if best.1 * 2. < current {
+        best.0
+    } else {
+        cut
+    }
+}
+
 // Cut at a quiet interval near the end of each 30 s window. Every sample
 // belongs to exactly one window, so overlap cannot create extra words.
 pub(super) fn windows(mut samples: &[f32]) -> Vec<&[f32]> {
@@ -134,6 +184,20 @@ pub(super) fn windows(mut samples: &[f32]) -> Vec<&[f32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recut_only_inside_edit_and_respect_the_30_second_limit() {
+        let mut pcm = vec![0.4; 60 * 96000];
+        pcm[28 * 96000 - 9600..28 * 96000 + 9600].fill(0.);
+        let left = 0..29 * 16000;
+        let right = left.end..55 * 16000;
+        let inside = 27 * 48000..31 * 48000;
+        let t = repair_cut(&pcm, &left, &right, &inside);
+        assert!(t.abs_diff(28 * 16000) < 1000);
+        assert_eq!(repair_cut(&pcm, &left, &right, &(10..10000)), left.end);
+        let full = left.end..left.end + WINDOW;
+        assert_eq!(repair_cut(&pcm, &left, &full, &inside), left.end);
+    }
+
     #[test]
     fn partial_resampling_matches_whole_song_even_at_edges() {
         let pcm: Vec<_> = (0..2002).map(|i| (i as f32 * 0.07).sin()).collect();

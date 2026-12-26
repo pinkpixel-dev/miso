@@ -428,8 +428,13 @@ pub(super) fn generate(
             (pcm, 2, 48000)
         }
         ace::ID if task == ace::REPAIR => {
-            let source = ace::source_pcm(db, root, job)?;
-            let (audio, review) = review::repair_song(dir, params, queue, source, None)?;
+            let source = ace::input_pcm(db, root, job, "source")?;
+            let alternate = job["inputs"]
+                .as_array()
+                .is_some_and(|links| links.iter().any(|link| link["role"] == "alternate"))
+                .then(|| ace::input_pcm(db, root, job, "alternate"))
+                .transpose()?;
+            let (audio, review) = review::repair_song(dir, params, queue, source, None, alternate)?;
             report = Some(review);
             (audio, 2, 48000)
         }
@@ -451,7 +456,10 @@ pub(super) fn generate(
     let mut w =
         hound::WavWriter::new(std::io::BufWriter::new(temp.as_file()), spec).map_err(internal)?;
     let repaint = matches!(task.as_str(), ace::REPAINT | ace::REPAIR)
-        || matches!(params["lyricCheck"].as_str(), Some("repair" | "quick"));
+        || matches!(
+            params["lyricCheck"].as_str(),
+            Some("repair" | "quick" | "verse")
+        );
     let peak = if repaint {
         1.
     } else {

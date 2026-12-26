@@ -61,7 +61,7 @@ cargo test --release --locked --manifest-path rust/Cargo.toml whisper_checkpoint
 Install **ACE-Step 1.5 Turbo · Rust** and **Whisper base.en · Rust** under **Models**. The checker runs on the CPU and ACE-Step uses your configured devices.
 
 - **New song** — In **Create**, set the vocal language to `en`, supply the full lyrics and choose **English lyric check → Auto-repaint errors**. Try **Follow words in order** and give the singer enough time for every chorus.
-- **Saved take or imported WAV** — Open **Remix → Repair English lyrics**. Check the full lyric sheet. The form can reuse a saved song's lyrics and settings. For an import, supply the complete words and optionally describe the music and voice. Choose **Quick repair**, **Whole song**, **Final chorus only**, **Missing words only** or **Extra repeats only**. The source stays in your project and the job saves a separate take.
+- **Saved take or imported WAV** — Open **Remix → Repair English lyrics**. Check the full lyric sheet. The form can reuse a saved song's lyrics and settings. For an import, supply the complete words and optionally describe the music and voice. Choose **Quick repair**, **Whole song**, **Final chorus only**, **Missing words only**, **Extra repeats only** or **Recover verse lines**. The source stays in your project and the job saves a separate take.
 - **Choruses** — Mark the last one with `[Chorus]` or `[Final Chorus]`. Use `[Repeat Chorus]` after a written `[Chorus]` for a verbatim repeat. Write variations in full. The final-only option requires a chorus heading.
 
 **Quick repair** checks the whole song and tries up to three edits without another ACE-Step pass. Use it first when you hear a doubled phrase or a missing line in a repeated chorus.
@@ -69,24 +69,31 @@ Install **ACE-Step 1.5 Turbo · Rust** and **Whisper base.en · Rust** under **M
 - For an immediately doubled ending, the transcript must contain extra words and two adjacent matching phrases with enough separation. The app lowers centered vocal frequencies in just the second copy. This can also soften instruments in the center and may leave some vocal behind. Mono sources skip this step. Repeats written into the lyrics are expected.
 - For one entirely missing line in an otherwise identical chorus, the app can crossfade a clean earlier rendition of that line into the gap. The words must all be recognized after repair. A complete closing chorus can also be recovered from a clean earlier performance. For a full chorus of at least 12 words, one substitution is allowed. Both edits copy the backing music along with the vocal.
 
-**Auto-repaint errors** and the other Remix scopes also try ACE-Step if a fast edit is unavailable or rejected. The app prioritizes omissions and repeats ahead of substitutions, with preference for the final chorus. It selects up to three non-overlapping sections of 2–24 seconds. It can request backing alone for an isolated extra phrase. A missing final chorus needs a preceding vocal anchor and enough room at the end. Unreliable alignments can be skipped.
+**Alternate take** is optional in Remix. Supply a different 1–300 second mono or stereo PCM WAV in the same project. Choose another performance of the same song with matching lyrics and a similar arrangement. The checker aligns each take to the sheet independently, so timestamps can differ. It checks the alternate once if the plan contains a missing line or word. A donor passage must fit at its original speed, leave room for the adjacent vocals and have no missing, extra or repeated words. At most one substitution is allowed across two or more lines totaling at least 12 words. Both audio channels are copied with a level adjustment and 200 ms crossfades. The report gives the source time in the alternate. With **Quick repair**, a failed match leaves the original passage in place.
+
+**Recover verse lines** is available in Create and Remix. It targets completely absent lines outside chorus sections. When a single line has no timing anchor, its neighbor can be included. For one or two lines spanning 5–12 seconds, the worker tries a short independent generation with ordered word timing, the original seed and at least 1.15 lyric focus. This skips source encoding and diffusion over the surrounding context. The backing and singer can change, so listen to the transitions. Other eligible lengths use ordinary repaint. Select **Missing words only** for individual omissions.
+
+**Auto-repaint errors** and the other Remix scopes also try ACE-Step if a fast edit is unavailable or rejected. The app prioritizes omissions and repeats ahead of substitutions, with preference for the final chorus. When the whole song contains omissions or repeats, automatic mode leaves substitution-only lines alone. It avoids a neural pass when the only difference on a single line is a common reduction such as “want to” sung as “wanna”. The literal discrepancy remains in the score. Select **Missing words only** to try repainting that difference. The worker selects up to three non-overlapping sections of 2–24 seconds. It can request backing alone for an isolated extra phrase. A missing final chorus needs a preceding vocal anchor and enough room at the end. Unreliable alignments can be skipped.
 
 Automatic repaint uses about 3.2 seconds of musical context per side. It skips encoding the masked interior except for convolution overlap, decodes only the replacement and its edges, and reuses verified model files within each job. Manual **Repaint** still uses up to eight seconds of context per side.
 
-After each edit the app rechecks affected Whisper windows and compares the full transcript to the expanded lyrics. Both section and full-song penalties must fall. Total word edits cannot increase, and no line can gain missing or repeated words. Neighboring lines cannot score worse. The checker tolerates a single additional substitution on a distant unchanged line because Whisper may transcribe the same audio differently. Ties, failures and worse results keep the previous audio.
+After each edit the app rechecks affected Whisper windows and compares the full transcript to the expanded lyrics. If a new word falls on a recognition boundary, the cut can move by up to one second inside the edit. Other windows retain their original cuts. Both section and full-song penalties must fall. Total word edits cannot increase, and no line can gain missing or repeated words. Neighboring lines cannot score worse. The checker tolerates a single additional substitution on a distant unchanged line because Whisper may transcribe the same audio differently. Ties, failures and worse results keep the previous audio.
 
 **Lyric check** shows before and after counts, affected lines, time ranges, processing times and outcomes. Listen for transitions and remaining mistakes. Recognition errors can cause false positives, and repaint changes the full mix inside the edit. Only accepted spans change in the working stereo mix. The source file is preserved and export is stereo PCM16 at 48 kHz.
 
-API clients can set `lyricCheck` to `quick` or `repair` on `generate.acestep`. For a saved source use the following job body with a complete lyric sheet. Replace the example asset ID. The optional `repairScope` can be `whole` (default), `final`, `repeats`, `missing` or `quick`. Entries in `lyricReview.repairs` use seconds and one-based line numbers in the expanded sheet. The optional `method` is `center`, `reuse` or `repaint`. The `elapsedMs` field covers the section's attempts and rechecks, excluding the initial transcription.
+API clients can set `lyricCheck` to `quick`, `verse` or `repair` on `generate.acestep`. For a saved source use the following job body with a complete lyric sheet. Replace both asset IDs, or omit the alternate input for a single take. The optional `repairScope` can be `whole` (default), `final`, `repeats`, `missing`, `verse` or `quick`. Entries in `lyricReview.repairs` use seconds and one-based line numbers in the expanded sheet. The optional `method` is `center`, `reuse`, `alternate`, `retake` or `repaint`. A saved alternate edit includes `alternateFrom` in seconds. The `elapsedMs` field covers the section's attempts and rechecks, excluding the initial transcription.
 
 ```json
 {
   "modelId": "rust-ace-step-turbo",
   "taskId": "remix.repair",
-  "inputs": [{ "role": "source", "assetId": "SOURCE_ASSET_ID" }],
+  "inputs": [
+    { "role": "source", "assetId": "SOURCE_ASSET_ID" },
+    { "role": "alternate", "assetId": "ALTERNATE_ASSET_ID" }
+  ],
   "params": {
     "lyrics": "[Verse]\nMorning finds my window open\n[Chorus]\nTake the long road through the valley\nWhere the river turns to gold\n[Repeat Chorus]",
-    "repairScope": "final",
+    "repairScope": "quick",
     "vocalStyle": "clear",
     "seed": 234
   }

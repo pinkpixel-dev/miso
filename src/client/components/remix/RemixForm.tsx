@@ -237,7 +237,8 @@ export function RemixForm({
       */}
       <InputRoleFields
         task={task}
-        assets={assets}
+        assets={repair ? assets.filter((a) => a.format === 'wav' && (a.channels ?? 1) <= 2 &&
+          (a.durationSeconds ?? 0) >= 1 && (a.durationSeconds ?? 0) <= 300) : assets}
         exclude={asset.id}
         values={roleAssets}
         onChange={(role, assetId) => {

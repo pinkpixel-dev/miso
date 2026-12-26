@@ -6,6 +6,7 @@ mod align;
 mod audio;
 mod chorus;
 mod cleanup;
+mod recovery;
 mod repair;
 mod timing;
 mod whisper;
@@ -14,7 +15,7 @@ pub(super) use repair::run as repair_song;
 pub(in crate::library) fn enabled(p: &Value) -> bool {
     matches!(
         p["lyricCheck"].as_str(),
-        Some("report" | "compare" | "repair" | "quick")
+        Some("report" | "compare" | "repair" | "quick" | "verse")
     )
 }
 
@@ -134,14 +135,14 @@ pub(super) fn generate(
 ) -> Result<(Vec<f32>, Option<Value>), Error> {
     let progress = &queue.decoded_percent;
     let mut session = ace::Session::new(dir);
-    if matches!(p["lyricCheck"].as_str(), Some("repair" | "quick")) {
+    if matches!(p["lyricCheck"].as_str(), Some("repair" | "quick" | "verse")) {
         let mut pcm = session.generate(p, progress)?;
         // Work at the published volume so edits never rescale good sections.
         let peak = pcm.iter().fold(1f32, |m, x| m.max(x.abs()));
         for v in &mut pcm {
             *v = (*v / peak * 32767.).round() / 32768.;
         }
-        let (pcm, report) = repair::run(dir, p, queue, pcm, Some(session))?;
+        let (pcm, report) = repair::run(dir, p, queue, pcm, Some(session), None)?;
         return Ok((pcm, Some(report)));
     }
     if !enabled(p) {

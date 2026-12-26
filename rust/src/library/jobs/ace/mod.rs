@@ -17,7 +17,7 @@ mod presence;
 mod remix;
 mod vae;
 mod weights;
-pub(super) use remix::{check_source, render_source, repaint, source_pcm};
+pub(super) use remix::{check_source, input_pcm, render_source, repaint};
 use weights::Weights;
 
 pub(in crate::library) const COVER: &str = "remix.cover";

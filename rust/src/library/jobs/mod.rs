@@ -175,8 +175,12 @@ fn enqueue(db: &mut Connection, p: &str, default: &str, body: Value) -> Result<V
         return Err(bad("Local transcription requires a WAV"));
     }
     if model == ace::ID && task.id != ace::TASK {
-        let info = one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?;
-        ace::check_source(&info)?;
+        for (id, _) in &links {
+            ace::check_source(&one_asset(&tx, p, id)?)?;
+        }
+        if task.id == ace::REPAIR && links.len() == 2 && links[0].0 == links[1].0 {
+            return Err(bad("Choose a different WAV as the alternate take"));
+        }
     }
     if model == roformer::ID {
         let info = one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?;

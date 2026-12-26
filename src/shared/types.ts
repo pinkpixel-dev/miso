@@ -437,6 +437,7 @@ export interface LyricReview {
   retryFailed: boolean;
   source?: boolean;
   quick?: boolean;
+  verseOnly?: boolean;
   missingOnly?: boolean;
   finalOnly?: boolean;
   repeatsOnly?: boolean;
@@ -447,7 +448,8 @@ export interface LyricReview {
     start: number;
     end: number;
     finalChorus: boolean;
-    method?: 'center' | 'reuse' | 'repaint';
+    method?: 'center' | 'reuse' | 'repaint' | 'alternate' | 'retake';
+    alternateFrom?: number;
     elapsedMs?: number;
     lineFrom?: number;
     chorusFrom?: number;

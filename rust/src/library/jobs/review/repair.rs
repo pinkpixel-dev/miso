@@ -86,10 +86,15 @@ fn scoped_plan(
         for bad in group.clone() {
             let line = &lines[bad];
             if line.penalty() == 0
-                || (scope == "quick" && line.missing + line.extra == 0)
+                // Do not spend another diffusion pass on a possible
+                // homophone when the song has clear gaps or repetitions.
+                || (scope=="whole" && score.missing+score.repeated>0
+                    && line.missing+line.repeated+line.extra==0)
+                || (scope == "quick" && line.missing + line.extra + line.repeated == 0)
                 || (scope == "repeats" && line.repeated == 0)
                 || (scope == "final" && !final_chorus)
                 || (scope == "missing" && line.missing == 0)
+                || (scope == "verse" && (line.missing != line.words || ace::chorus(label)))
             {
                 continue;
             }
@@ -317,6 +322,7 @@ pub(in crate::library::jobs) fn run(
     queue: &Queue,
     mut pcm: Vec<f32>,
     session: Option<ace::Session<'_>>,
+    alternate: Option<Vec<f32>>,
 ) -> Result<(Vec<f32>, Value), Error> {
     let source = session.is_none();
     let mut session = session.unwrap_or_else(|| ace::Session::new(dir));
@@ -331,10 +337,9 @@ pub(in crate::library::jobs) fn run(
     let mut score = align::compare(lyrics, &transcript);
     let before = json!(score);
     let mut repairs = vec![];
-    let scope = if p["lyricCheck"] == "quick" {
-        "quick"
-    } else {
-        p["repairScope"].as_str().unwrap_or("whole")
+    let scope = match p["lyricCheck"].as_str() {
+        Some(mode @ ("quick" | "verse")) => mode,
+        _ => p["repairScope"].as_str().unwrap_or("whole"),
     };
     let quick = scope == "quick";
     let missing_only = scope == "missing";
@@ -343,19 +348,32 @@ pub(in crate::library::jobs) fn run(
     let heard = align::normalize(&transcript);
     // Capture all word positions before accepted edits change transcript
     // indices. Every candidate stays on the source PCM timeline.
-    let mut targets = scoped_plan(lyrics, &score, centers, pcm.len() / 2, scope)
+    let planned = scoped_plan(lyrics, &score, centers, pcm.len() / 2, scope);
+    let needs_alternate = planned
+        .iter()
+        .any(|t| score.lines[t.lines.clone()].iter().any(|l| l.missing > 0));
+    let donor = alternate
+        .filter(|_| needs_alternate)
+        .map(|pcm| recovery::Alternate::read(&model, lyrics, pcm))
+        .transpose()
+        .map_err(|e| failed(&format!("Alternate lyric check failed: {e}")))?;
+    let mut targets = planned
         .into_iter()
         .map(|mut t| {
             let ending = isolate_ending(&score, &heard, centers, &mut t);
             let copy = chorus::missing_line(lyrics, &score, centers, &t)
                 .map(|(line, r)| (Some(line), r))
                 .or_else(|| chorus::find(lyrics, &score, centers, &t).map(|r| (None, r)));
-            (t, ending, copy)
+            let passage = donor.as_ref().and_then(|d| d.locate(&t, &score, centers));
+            let reduced = scope == "whole" && recovery::reduced_phrase(&score, &heard, &t);
+            (t, ending, copy, passage, reduced)
         })
         .collect::<Vec<_>>();
-    targets.sort_by_key(|(_, ending, copy)| ending.is_none() && copy.is_none());
+    targets.sort_by_key(|(_, ending, copy, passage, _)| {
+        ending.is_none() && copy.is_none() && passage.is_none()
+    });
     let mut accepted: Vec<Range<usize>> = vec![];
-    for (mut target, ending, copy) in targets {
+    for (mut target, ending, copy, passage, reduced) in targets {
         if repairs.len() == LIMIT {
             break;
         }
@@ -374,6 +392,7 @@ pub(in crate::library::jobs) fn run(
         }
         let copy = copy.filter(|(_, r)| untouched(&r.dest) && untouched(&r.source));
         let started = std::time::Instant::now();
+        let fresh = scope == "verse" && recovery::can_render(&target);
         let mut params = p.clone();
         let backing = ending.is_some();
         if let Some(range) = ending {
@@ -391,26 +410,43 @@ pub(in crate::library::jobs) fn run(
         if backing {
             result["backingOnly"] = json!(true);
         }
-        for neural in [false, true] {
-            if neural && quick {
+        for attempt in ["local", "alternate", "generate"] {
+            if attempt == "generate" && (quick || reduced) {
                 break;
             }
             let mut span = target.frames.clone();
             let mut lines = target.lines.clone();
-            let (candidate, method) = if neural {
+            let (candidate, method) = if attempt == "alternate" {
+                let Some((r, d)) = passage.as_ref().zip(donor.as_ref()) else {
+                    continue;
+                };
+                span = r.dest.clone();
+                (r.splice(&pcm, &d.pcm), "alternate")
+            } else if attempt == "generate" {
                 queue.decoded_percent.store(0, Ordering::Relaxed);
                 queue.lyric_phase.store(4, Ordering::Relaxed);
-                let Ok(candidate) = ace::repaint(
-                    &mut session,
-                    pcm.clone(),
-                    params.clone(),
-                    &queue.decoded_percent,
-                ) else {
+                let generated = if fresh {
+                    recovery::render(
+                        &mut session,
+                        &pcm,
+                        &target,
+                        params.clone(),
+                        &queue.decoded_percent,
+                    )
+                } else {
+                    ace::repaint(
+                        &mut session,
+                        pcm.clone(),
+                        params.clone(),
+                        &queue.decoded_percent,
+                    )
+                };
+                let Ok(candidate) = generated else {
                     result["status"] = json!("failed");
                     tracing::warn!("ACE-Step lyric repaint failed, keeping prior audio");
                     break;
                 };
-                (candidate, "repaint")
+                (candidate, if fresh { "retake" } else { "repaint" })
             } else if let Some((line, r)) = &copy {
                 span = r.dest.clone();
                 if let Some(i) = *line {
@@ -440,18 +476,20 @@ pub(in crate::library::jobs) fn run(
             let region = &new.lines[lines.clone()];
             let valid = (!backing || new.extra < score.extra)
                 && (!(backing || repeats_only) || new.repeated < score.repeated)
-                && (!missing_only || new.missing < score.missing)
-                && (method != "reuse"
-                    || (region.iter().all(|l| l.missing + l.extra + l.repeated == 0)
-                        && region.iter().map(|l| l.changed).sum::<usize>()
-                            <= usize::from(
-                                lines.len() > 1
-                                    && region.iter().map(|l| l.words).sum::<usize>() >= 12,
-                            )));
+                && (!(missing_only || scope == "verse" || method == "alternate")
+                    || region.iter().map(|l| l.missing).sum::<usize>()
+                        < score.lines[lines.clone()]
+                            .iter()
+                            .map(|l| l.missing)
+                            .sum::<usize>())
+                && (!matches!(method, "reuse" | "alternate") || recovery::complete(region));
             result["after"] = json!(new.penalty());
             result["status"] = json!("rejected");
             if valid && improves(&score, &new, lines) {
-                if let Some((line, r)) = copy.as_ref().filter(|_| !neural) {
+                if let Some(r) = passage.as_ref().filter(|_| method == "alternate") {
+                    result["alternateFrom"] = json!(r.source.start as f64 / RATE as f64);
+                }
+                if let Some((line, r)) = copy.as_ref().filter(|_| method == "reuse") {
                     result[if line.is_some() {
                         "lineFrom"
                     } else {
@@ -467,7 +505,7 @@ pub(in crate::library::jobs) fn run(
                 break;
             }
         }
-        if quick && result["method"].is_null() {
+        if result["method"].is_null() && (quick || reduced) {
             continue;
         }
         result["elapsedMs"] = json!(started.elapsed().as_millis());
@@ -477,7 +515,7 @@ pub(in crate::library::jobs) fn run(
             break;
         }
     }
-    let report = json!({"before":before,"quick":quick,"missingOnly":missing_only,"finalOnly":final_only,"repeatsOnly":repeats_only,"source":source,"selected":0,"retryFailed":false,"repairs":repairs,"transcript":transcript,
+    let report = json!({"before":before,"verseOnly":scope=="verse","quick":quick,"missingOnly":missing_only,"finalOnly":final_only,"repeatsOnly":repeats_only,"source":source,"selected":0,"retryFailed":false,"repairs":repairs,"transcript":transcript,
         "takes":[{"guide":p["lyricGuide"].as_str().unwrap_or("ordered"),"timing":p["lyricTiming"].as_f64().unwrap_or(0.),"score":score,"penalty":score.penalty()}]});
     Ok((pcm, report))
 }
@@ -514,9 +552,29 @@ mod tests {
     }
 
     #[test]
+    fn verse_mode_skips_choruses_and_auto_prioritizes_omissions() {
+        let lyrics="[Verse]\nHere comes the day\nBright morning sun\nLights up the bay\n[Chorus]\nSing along now\nCome along home\n[Outro]\nWe can start again";
+        let heard = "here comes the day lights up the bay come along home we can wait again";
+        let score = align::compare(lyrics, heard);
+        let ts = [1, 2, 3, 4, 9, 10, 11, 12, 17, 18, 19, 22, 23, 24, 25].map(|i| i * RATE);
+        let targets = scoped_plan(lyrics, &score, &ts, 28 * RATE, "verse");
+        assert_eq!(targets.len(), 1);
+        assert!(targets[0].lines.contains(&2));
+        assert!(!targets[0].final_chorus);
+        let auto = plan(lyrics, &score, &ts, 28 * RATE);
+        assert!(auto.iter().any(|t| t.final_chorus));
+        assert!(auto.iter().all(|t| !t.lines.contains(&8)));
+        let task = registry::task(ace::TASK, ace::ID).unwrap();
+        let params = task
+            .validate(&json!({"lyrics":lyrics,"prompt":"folk","lyricCheck":"verse"}))
+            .unwrap();
+        assert!(enabled(&params));
+    }
+
+    #[test]
     fn quick_and_missing_modes_validate_and_filter_candidates() {
         let task = registry::task(ace::REPAIR, ace::ID).unwrap();
-        for scope in ["quick", "missing"] {
+        for scope in ["quick", "missing", "verse"] {
             assert!(task
                 .validate(&json!({"lyrics":"A new day","repairScope":scope}))
                 .is_ok());
@@ -554,6 +612,7 @@ mod tests {
             &params,
             &Queue::default(),
             pcm.clone(),
+            None,
             None,
         )
         .unwrap();

@@ -107,3 +107,20 @@ it('reports missing-word scope even when no safe edit was found', () => {
   expect(html).toContain('Missing words only');
   expect(html).toContain('No reliable missing-word edit found');
 });
+
+it('shows alternate source time and distinguishes an independent verse take', () => {
+  const html = renderToStaticMarkup(<LyricReport lyrics="Song" review={{
+    ...report, source: true, verseOnly: true, before: report.takes[0]!.score,
+    repairs: [
+      { start: 26.04, end: 32.77, firstLine: 10, lastLine: 11, finalChorus: false,
+        before: 25, after: 11, status: 'accepted', method: 'alternate', alternateFrom: 24.836 },
+      { start: 48, end: 55, firstLine: 18, lastLine: 19, finalChorus: false,
+        before: 11, after: 6, status: 'accepted', method: 'retake' },
+    ],
+  }} />);
+  expect(html).toContain('Verse recovery');
+  expect(html).toContain('Recovered from alternate take at 24.84 s');
+  expect(html).toContain('Saved a new verse take');
+  expect(html).toContain('2 possible substitutions');
+  expect(html).not.toContain('Repaint saved');
+});

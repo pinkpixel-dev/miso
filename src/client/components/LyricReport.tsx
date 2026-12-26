@@ -3,6 +3,8 @@ import type { LyricReview } from '../../shared/types.ts';
 function outcome(edit: NonNullable<LyricReview['repairs']>[number]) {
   if (edit.status === 'failed') return 'Repair failed, original kept';
   if (edit.status === 'rejected') return 'Original kept';
+  if (edit.alternateFrom !== undefined) return `Recovered from alternate take at ${edit.alternateFrom.toFixed(2)} s`;
+  if (edit.method === 'retake') return 'Saved a new verse take';
   if (edit.method === 'center') return 'Reduced the extra vocal in the stereo mix';
   if (edit.lineFrom !== undefined) return `Restored a matching line from ${edit.lineFrom.toFixed(2)} s`;
   if (edit.chorusFrom !== undefined) return `Reused matching chorus from ${edit.chorusFrom.toFixed(2)} s`;
@@ -11,7 +13,8 @@ function outcome(edit: NonNullable<LyricReview['repairs']>[number]) {
 
 function noRepair(review: LyricReview, edits: number) {
   if (!edits) return 'No repair needed.';
-  if (review.quick) return 'No suitable quick edit. Try Auto-repaint errors for a new vocal.';
+  if (review.verseOnly) return 'No fully skipped verse line could be isolated. Audio unchanged.';
+  if (review.quick) return 'No suitable quick edit. Try another take or Recover verse lines in Remix.';
   if (review.missingOnly) return 'No reliable missing-word edit found. Audio unchanged.';
   if (review.finalOnly) return 'No final chorus edit to apply. Audio unchanged.';
   if (review.repeatsOnly) return 'No extra repeat could be targeted. Audio unchanged.';
@@ -19,6 +22,7 @@ function noRepair(review: LyricReview, edits: number) {
 }
 
 function repairHeading(review: LyricReview) {
+  if (review.verseOnly) return 'Verse recovery · full-song scores';
   if (review.quick) return 'Quick repair';
   if (review.missingOnly) return 'Missing words only · full-song scores';
   if (review.finalOnly) return 'Final chorus repair · full-song scores';
@@ -38,7 +42,7 @@ export function LyricReport({ review, lyrics }: { review: LyricReview; lyrics: s
       </summary>
       <p className="mt-2">
         The automatic transcript differs from the {score.words} written words by {score.edits} edits.
-        Singing can be hard to transcribe. Listen before changing the lyrics.
+        The transcript includes {score.substitutions} possible substitutions. Singing can be hard to transcribe. Listen before changing the lyrics.
       </p>
       {review.before && review.repairs && (
         <div className="mt-2">

@@ -151,15 +151,16 @@ impl Source {
     }
 }
 
-pub(in crate::library::jobs) fn source_pcm(
+pub(in crate::library::jobs) fn input_pcm(
     db: &Connection,
     root: &FsPath,
     job: &Value,
+    role: &str,
 ) -> Result<Vec<f32>, Error> {
     let project = super::super::text(job, "projectId")?;
     let link = job["inputs"]
         .as_array()
-        .and_then(|a| a.iter().find(|v| v["role"] == "source"))
+        .and_then(|a| a.iter().find(|v| v["role"] == role))
         .ok_or_else(missing)?;
     let id = super::super::text(link, "assetId")?;
     check_source(&one_asset(db, &project, &id)?)?;
@@ -186,7 +187,7 @@ pub(in crate::library::jobs) fn render_source(
     progress: &AtomicU8,
 ) -> Result<Vec<f32>, Error> {
     let task = super::super::text(job, "taskId")?;
-    let source = Source::new(source_pcm(db, root, job)?, &task, params)?;
+    let source = Source::new(input_pcm(db, root, job, "source")?, &task, params)?;
     if source.strength == 0. {
         return Ok(source.pcm);
     }
