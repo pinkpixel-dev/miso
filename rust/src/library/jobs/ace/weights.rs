@@ -4,12 +4,30 @@ use super::local::FileSpec;
 use candle_core::{Device, Result, Tensor};
 use std::{
     cell::RefCell,
+    collections::HashMap,
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
 
+// Scoped to one render and one device. Keep the first tensors that fit
+// rather than evicting them on each sequential pass through the network.
+#[derive(Default)]
+struct Cache {
+    remaining: usize,
+    tensors: HashMap<String, Tensor>,
+}
+impl Cache {
+    fn insert(&mut self, key: &str, x: &Tensor) {
+        let bytes = x.elem_count() * x.dtype().size_in_bytes();
+        if bytes <= self.remaining {
+            self.remaining -= bytes;
+            self.tensors.insert(key.to_owned(), x.clone());
+        }
+    }
+}
 pub struct Weights {
+    cache: RefCell<Cache>,
     file: RefCell<File>,
     base: u64,
     header: serde_json::Value,
@@ -40,6 +58,7 @@ impl Weights {
         let header = serde_json::from_slice(&raw).map_err(candle_core::Error::wrap)?;
         Ok(Self {
             file: RefCell::new(f),
+            cache: RefCell::default(),
             base: 8 + length,
             header,
             device: device.clone(),
@@ -59,6 +78,18 @@ impl Weights {
     }
 
     fn expand(&self, raw: &[u8], shape: Vec<usize>) -> Result<Tensor> {
+        // CUDA kernels built for SM 8.0+ can widen the native checkpoint
+        // format after transfer. Keep F32 math and support older builds.
+        if self.device.is_cuda()
+            && cfg!(target_endian = "little")
+            && option_env!("CUDA_COMPUTE_CAP")
+                .and_then(|sm| sm.parse::<u32>().ok())
+                .is_some_and(|sm| sm >= 80)
+        {
+            use candle_core::DType;
+            return Tensor::from_raw_buffer(raw, DType::BF16, &shape, &self.device)?
+                .to_dtype(DType::F32);
+        }
         let data: Vec<f32> = raw
             .as_chunks::<2>()
             .0
@@ -67,13 +98,26 @@ impl Weights {
             .collect();
         Tensor::from_vec(data, shape, &self.device)
     }
+    pub fn cache_decoder(&mut self, bytes: usize) {
+        self.cache.get_mut().remaining = bytes;
+    }
     pub fn get(&self, key: &str) -> Result<Tensor> {
+        if let Some(x) = self.cache.borrow().tensors.get(key) {
+            return Ok(x.clone());
+        }
         let (offset, shape) = self.location(key)?;
         let mut f = self.file.borrow_mut();
         f.seek(SeekFrom::Start(offset))?;
         let mut raw = vec![0u8; shape.iter().product::<usize>() * 2];
         f.read_exact(&mut raw)?;
-        self.expand(&raw, shape)
+        let x = self.expand(&raw, shape)?;
+        if key.starts_with("decoder.")
+            && !key.contains(".cross_attn.k_")
+            && !key.contains(".cross_attn.v_")
+        {
+            self.cache.borrow_mut().insert(key, &x);
+        }
+        Ok(x)
     }
 
     // Gather only the requested rows. Expanding the complete vocabulary
@@ -106,5 +150,24 @@ impl Weights {
     }
     pub fn norm(&self, x: &Tensor, key: &str) -> Result<Tensor> {
         candle_nn::ops::rms_norm(x, &self.get(&format!("{key}.weight"))?, 1e-6)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_has_a_hard_limit_and_never_evicts_a_resident_layer() {
+        let mut cache = Cache::default();
+        let tensor = Tensor::new(&[1f32, 2.], &Device::Cpu).unwrap();
+        cache.insert("disabled", &tensor);
+        assert!(cache.tensors.is_empty());
+        cache.remaining = 12;
+        cache.insert("first", &tensor);
+        cache.insert("second", &tensor);
+        assert_eq!(cache.remaining, 4);
+        assert_eq!(cache.tensors.len(), 1);
+        assert_eq!(cache.tensors["first"].id(), tensor.id());
     }
 }

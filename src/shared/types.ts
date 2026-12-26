@@ -595,4 +595,6 @@ export interface StudioTask {
    */
   optionalInputRoles?: string[];
   fields: TaskField[];
+  /** Per-package controls for engines that share a task. */
+  modelFields?: Record<string, TaskField[]>;
 }

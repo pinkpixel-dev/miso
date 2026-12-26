@@ -104,6 +104,18 @@
       "step": 1,
       "help": "Leave blank for a random seed saved with the take.",
       "advanced": true
+    },
+    {
+      "name": "lyricFocus",
+      "label": "Lyric focus",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 1,
+      "max": 2,
+      "step": 0.05,
+      "default": 1,
+      "help": "Start at 1 to keep the original balance. Try 1.15 to emphasize the supplied lyrics. Higher values can change the arrangement."
     }
   ]
 }

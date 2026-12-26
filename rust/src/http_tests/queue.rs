@@ -607,7 +607,7 @@ async fn ace_step_keeps_full_song_settings_and_rejects_broken_weights_locally() 
         .find(|v| v["id"] == id)
         .unwrap();
     assert_eq!(family["packages"][0]["partial"], true);
-    let params = json!({"prompt":"soft folk duet","durationSeconds":300,"lyrics":"[Verse]\nMorning finds my window open","language":"en","bpm":106,"keyscale":"D major","timesignature":"4","seed":234});
+    let params = json!({"prompt":"soft folk duet","lyricFocus":1.25,"durationSeconds":300,"lyrics":"[Verse]\nMorning finds my window open","language":"en","bpm":106,"keyscale":"D major","timesignature":"4","seed":234});
     let job = f.api("POST", &path, body(params.clone()), 201).await;
     library::jobs::start(f.state.clone()).await.unwrap();
     let result = done(&f, &p, &job["id"]).await;
@@ -623,4 +623,117 @@ async fn ace_step_keeps_full_song_settings_and_rejects_broken_weights_locally() 
     )
     .await;
     assert!(!folder.join("tokenizer.json").exists());
+}
+
+#[tokio::test]
+async fn local_ace_remix_validates_source_and_persists_lineage() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let model = "rust-ace-step-turbo";
+    let tasks = f.api("GET", "tasks", Value::Null, 200).await;
+    for id in ["remix.cover", "remix.repaint"] {
+        let t = tasks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id)
+            .unwrap();
+        assert!(t["packageIds"].as_array().unwrap().contains(&json!(model)));
+        assert!(t["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "steps"));
+        let fields = t["modelFields"][model].as_array().unwrap();
+        assert!(!fields.iter().any(|v| v["name"] == "steps"));
+        assert!(fields.iter().any(|v| v["name"] == "lyricFocus"));
+    }
+    let item = f.upload(&p, wav(1, 8000, &vec![1000; 16000])).await;
+    let short = f.upload(&p, wav(1, 8000, &[0, 0])).await;
+    let body = |task: &str, id: &Value, params: Value| {
+        json!({"modelId":model,"taskId":task,
+        "inputs":[{"assetId":id,"role":"source"}],"params":params})
+    };
+    let id = &item["id"];
+    for params in [
+        json!({"regionStart":0,"regionEnd":2.1}),
+        json!({"regionStart":0.5,"regionEnd":0.5}),
+        json!({"regionStart":0,"regionEnd":1,"strength":1.5}),
+    ] {
+        f.api("POST", &path, body("remix.repaint", id, params), 400)
+            .await;
+    }
+    for params in [
+        json!({"prompt":"jazz","steps":9}),
+        json!({"prompt":"jazz","lyricFocus":2.1}),
+        json!({"prompt":" "}),
+    ] {
+        f.api("POST", &path, body("remix.cover", id, params), 400)
+            .await;
+    }
+    f.api(
+        "POST",
+        &path,
+        body("remix.cover", &short["id"], json!({"prompt":"jazz"})),
+        400,
+    )
+    .await;
+    f.api(
+        "POST",
+        &path,
+        json!({"modelId":model,"taskId":"remix.cover","params":{"prompt":"jazz"}}),
+        400,
+    )
+    .await;
+    let queued = f
+        .api(
+            "POST",
+            &path,
+            body(
+                "remix.repaint",
+                id,
+                json!({"regionStart":0.25,"regionEnd":1.8,"strength":0}),
+            ),
+            201,
+        )
+        .await;
+    assert!(queued["params"]["seed"].is_u64());
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let result = done(&f, &p, &queued["id"]).await;
+    assert_eq!(result["state"], "complete", "{result}");
+    assert_eq!(result["inputs"][0]["assetId"], *id);
+    let output = result["outputAssetIds"][0].as_str().unwrap();
+    let (_, data) = f
+        .request(
+            "GET",
+            &format!("projects/{p}/assets/{output}/audio"),
+            &[],
+            "",
+            200,
+        )
+        .await;
+    let wav = hound::WavReader::new(Cursor::new(data)).unwrap();
+    assert_eq!(wav.duration(), 96000);
+    assert_eq!(wav.spec().sample_rate, 48000);
+    assert_eq!(wav.spec().channels, 2);
+    let cover = f
+        .api(
+            "POST",
+            &path,
+            body(
+                "remix.cover",
+                id,
+                json!({"prompt":"jazz","language":"fr","lyricFocus":1.1}),
+            ),
+            201,
+        )
+        .await;
+    let result = done(&f, &p, &cover["id"]).await;
+    assert_eq!(result["state"], "failed");
+    assert_eq!(result["attempts"], 0);
+    assert!(result["error"]
+        .as_str()
+        .unwrap()
+        .contains("Install the local model"));
 }

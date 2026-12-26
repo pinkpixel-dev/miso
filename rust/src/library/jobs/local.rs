@@ -333,7 +333,12 @@ pub(super) fn generate(
     let task = super::text(job, "taskId")?;
     let (audio, channels, sample_rate) = match model.as_str() {
         musicgen::ID => (musicgen::render(dir, params, progress)?, 1, 32000),
-        ace::ID => (ace::render(dir, params, progress)?, 2, 48000),
+        ace::ID if task == ace::TASK => (ace::render(dir, params, None, progress)?, 2, 48000),
+        ace::ID => (
+            ace::render_source(db, root, dir, job, params, progress)?,
+            2,
+            48000,
+        ),
         _ => return Err(missing()),
     };
     progress.store(100, Ordering::Relaxed);
@@ -346,9 +351,14 @@ pub(super) fn generate(
     };
     let mut w =
         hound::WavWriter::new(std::io::BufWriter::new(temp.as_file()), spec).map_err(internal)?;
-    let peak = audio.iter().fold(1f32, |m, x| m.max(x.abs()));
+    let repaint = task == ace::REPAINT;
+    let peak = if repaint {
+        1.
+    } else {
+        audio.iter().fold(1f32, |m, x| m.max(x.abs()))
+    };
     for x in audio {
-        w.write_sample((x / peak * 32767.).round() as i16)
+        w.write_sample((x / peak * if repaint { 32768. } else { 32767. }).round() as i16)
             .map_err(internal)?;
     }
     w.finalize().map_err(internal)?;

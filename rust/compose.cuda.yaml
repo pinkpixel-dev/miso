@@ -7,6 +7,7 @@ services:
         CUDA_COMPUTE_CAP: "${CUDA_COMPUTE_CAP:?Set CUDA_COMPUTE_CAP to your GPU compute capability without the decimal point}"
     environment:
       MISO_DEVICE: cuda
+      MISO_ACE_CACHE_MIB: "${MISO_ACE_CACHE_MIB:-1024}"
     deploy:
       resources:
         reservations:

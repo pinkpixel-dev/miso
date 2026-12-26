@@ -23,7 +23,44 @@ pub(super) static PACKAGES: LazyLock<Value> = LazyLock::new(|| {
         .expect("embedded package definitions")
 });
 
+// Reuse the studio's remix tools while keeping remote controls unchanged.
+pub(in crate::library) fn remix_fields(base: &Value) -> Vec<Value> {
+    let mut fields: Vec<Value> = base["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["name"] != "steps" && v["name"] != "seed")
+        .cloned()
+        .collect();
+    let spec: Value = serde_json::from_str(ace::SPEC).expect("ACE-Step definition");
+    fields.extend(
+        spec["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| matches!(v["name"].as_str(), Some("language" | "lyricFocus" | "seed")))
+            .cloned(),
+    );
+    fields
+}
 pub(super) fn task(id: &str, model: &str) -> Result<&'static Task, Error> {
+    if model == ace::ID && matches!(id, ace::COVER | ace::REPAINT) {
+        static REMIX: LazyLock<Vec<Task>> = LazyLock::new(|| {
+            let tasks: Vec<Value> =
+                serde_json::from_str(include_str!("../../../registry/tasks.json"))
+                    .expect("embedded tasks");
+            tasks
+                .into_iter()
+                .filter(|t| t["id"] == ace::COVER || t["id"] == ace::REPAINT)
+                .map(|mut t| {
+                    t["fields"] = json!(remix_fields(&t));
+                    t["packageIds"] = json!([ace::ID]);
+                    serde_json::from_value(t).expect("ACE-Step remix definition")
+                })
+                .collect()
+        });
+        return REMIX.iter().find(|t| t.id == id).ok_or_else(missing);
+    }
     if id == ace::TASK && model == ace::ID {
         static LOCAL: LazyLock<Task> =
             LazyLock::new(|| serde_json::from_str(ace::SPEC).expect("ACE-Step definition"));
@@ -102,8 +139,13 @@ impl Task {
         if out["cot"] == "off" && out["abc"].as_str().is_some_and(|s| !s.trim().is_empty()) {
             return Err(bad("Enable score planning or clear the score"));
         }
-        if self.id == ace::TASK {
-            ace::validate(&mut out)?;
+        if self.package_ids.iter().any(|pkg| pkg == ace::ID) {
+            if !raw["steps"].is_null() && raw["steps"] != 8 && raw["steps"] != "8" {
+                return Err(bad(
+                    "Local ACE-Step uses the fixed eight-step Turbo schedule",
+                ));
+            }
+            ace::validate(&self.id, &mut out)?;
         }
         if self.id == musicgen::TASK {
             musicgen::validate(&mut out)?;

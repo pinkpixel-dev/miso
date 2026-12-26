@@ -15,12 +15,37 @@ Open [the Rust preview](http://127.0.0.1:5172). Create a project, import a WAV, 
 ## Generate a song with vocals
 
 1. In **Models**, install **ACE-Step 1.5 Turbo · Rust**. Allow at least 6.34 GB for the five pinned files. No Python runtime, audio.cpp server or separate planning model is needed for this mode.
-2. In a project's **Create** view, choose **ACE-Step 1.5 Turbo · Rust**. Use **Custom** to describe genre, instruments and voice, or choose a vocal mode under **Guided**. Paste your lyrics with section headings such as `[Verse]` and `[Chorus]`. Write repeated sections out in full. Set **Vocal language** to the language of your lyrics, for example `en`. For an instrumental, leave lyrics empty and describe an instrumental.
+2. In a project's **Create** view, choose **ACE-Step 1.5 Turbo · Rust**. Use **Custom** to describe genre, instruments and voice, or choose a vocal mode under **Guided**. Paste your lyrics with section headings such as `[Verse]` and `[Chorus]`. Write each variation out in full. To repeat the previous chorus verbatim, put `[Repeat Chorus]` on its own line after a `[Chorus]` section. The queue saves the expanded words. Set **Vocal language** to the language of your lyrics, for example `en`. For an instrumental, leave lyrics empty and describe an instrumental.
 3. Start with 5 seconds to check the installation. Set the duration to fit the words for the full take. Choose **Generate**, follow progress in the queue and play the 48 kHz stereo WAV in the library. A new duration generates a fresh performance. Long CPU jobs can be slow and only queued jobs can be cancelled.
 
 The local task `generate.acestep` requires model ID `rust-ace-step-turbo`. It accepts whole durations of 5–300 seconds (default 180), optional BPM (40–220), key, meter and a 32-bit unsigned seed. The library saves a random seed when you leave it blank. The caption and lyrics have separate limits of 256 and 2,048 tokens including formatting. Input is rejected if it exceeds either budget. Vocal delivery, lyric alignment and musical details can vary.
 
 The Rust worker runs Qwen3 caption encoding, separate lyric and timbre encoders, eight Turbo diffusion steps across the whole track and an Oobleck decoder. Attention runs in tiles. The decoder uses surrounding context for each section and discards the overlap. The worker reads BF16 weights a layer at a time and computes in F32. Use fast local storage. The model is read repeatedly during generation.
+
+**Lyric focus** under **Advanced options** adjusts how much the diffusion transformer attends to supplied lyric tokens. The default of 1 preserves the original attention balance for existing seeds. At 1.15 the lyric tokens have 15% more weight relative to the caption and timbre before normalization. A higher setting can change the arrangement or reduce clarity. Compare the same seed and duration when adjusting it. The control has no effect on instrumentals. A short installation test may end before the singer starts.
+
+### Cover or repaint a WAV
+
+Choose a 1–300 second mono or stereo PCM WAV in a project and open **Remix**. Select **ACE-Step 1.5 Turbo (local Rust)**. Both tools use the existing five files and save a separate take linked to the source. They run with audio.cpp offline. Use the workbench to export compressed audio as WAV first.
+
+- **Cover a take** uses the acoustic encoder and quantizes groups of five frames into musical structure cues. Describe the new style and enter any words to sing. It does not transcribe the source. The output follows the source duration.
+- **Repaint a section** accepts a waveform selection or start and end times. Set a strength from 0 to 1. Zero preserves the converted source. Higher strengths use more of the eight-step noise schedule. The prompt and replacement lyrics are optional. The model receives up to eight seconds of surrounding context per side, rounded to latent frames. A short crossfade stays inside the requested interval.
+
+Both export stereo PCM16 at 48 kHz. For 48 kHz stereo PCM16 input, repaint preserves every sample outside the edit. Other inputs are resampled, duplicated from mono if needed and quantized to the output format.
+
+API clients can use `remix.cover` or `remix.repaint` with `modelId` set to `rust-ace-step-turbo` and one `source` input. Read `modelFields[modelId]` on the task for package-specific controls, falling back to `fields`. For example, POST this body to `/api/projects/{projectId}/jobs`.
+
+```json
+{
+  "taskId": "remix.repaint",
+  "modelId": "rust-ace-step-turbo",
+  "inputs": [{"role": "source", "assetId": "your-wav-asset-id"}],
+  "params": {
+    "regionStart": 12.5, "regionEnd": 22, "strength": 0.75,
+    "prompt": "fingerpicked acoustic bridge", "seed": 234
+  }
+}
+```
 
 ### Offline ACE-Step installation
 
@@ -32,7 +57,7 @@ Copy these paths from [the pinned ACE-Step release](https://huggingface.co/ACE-M
 - `acestep-v15-turbo/model.safetensors`
 - `vae/diffusion_pytorch_model.safetensors`
 
-To exercise the pinned model directly, run the optional integration tests. They check the decoded length, finite samples, signal and stereo difference. Set `MISO_ACE_SECONDS=180` to exercise the three-minute path.
+To exercise the pinned model directly, run the optional integration tests. They check the acoustic encoder and decoder against independent NumPy calculations and verify the output length, finite samples, signal and stereo difference. Set `MISO_ACE_SECONDS=180` to exercise the three-minute path.
 
 ```sh
 MISO_ACE_DIR="$MISO_DATA_DIR/models/ace-step-1.5" \
@@ -98,6 +123,8 @@ MISO_ROFORMER_CHECKPOINT=/absolute/path/to/model.safetensors \
 
 CPU is the default. CUDA accelerates the ACE-Step encoders, diffusion transformer and stereo decoder, the MusicGen text encoder, autoregressive decoder and EnCodec waveform decoder, plus the RoFormer transformer. Tokenization, token sampling, WAV I/O and RoFormer FFTs stay on CPU. The worker uses a single device per job. A requested CUDA device must initialize successfully.
 
+The ACE-Step worker caches cross-attention keys and values for the current song first. The remaining cache holds reusable diffusion weights. `MISO_ACE_CACHE_MIB` sets the combined cache budget in MiB, from 0 to 8192. The default is 1024 on CUDA and 192 on CPU. Set it to 0 to disable this cache on a constrained device. Activations, attention masks, audio and temporary buffers still need memory. The worker releases this cache before decoding. CUDA builds targeting compute capability 8.0 or higher transfer checkpoint tensors in BF16 and widen them to F32 on the device.
+
 For Docker, install NVIDIA drivers compatible with CUDA 13 and the NVIDIA Container Toolkit. Check the index and compute capability of the GPU you intend to use. Set the build argument to its compute capability without the decimal point. For example, use 86 for 8.6. The following command selects the first card and reuses the normal Rust preview volume.
 
 ```sh
@@ -151,7 +178,7 @@ The binary reads `MISO_HOST` (default `127.0.0.1`), `MISO_PORT` (5171), `MISO_DA
 
 Use a **copy** of a stopped Miso instance's complete data directory to try existing projects. Never share a live directory between processes. Startup applies migrations, creates Rust-specific tables for job destinations and pending file removals, retries committed removals and sweeps abandoned UUID upload files. A crash between final file publication and SQL commit can leave an unreferenced file. Startup deliberately leaves unrecognized files alone.
 
-ACE-Step covers, repainting, other ACE-Step variants, MiniMax, HeartMuLa, YuE, Stable Audio, other separation models, voice conversion and MuScriptor still depend on audio.cpp. The local ACE-Step task takes supplied lyrics. Automatic lyric writing is pending. Remote inference accepts up to 512 MiB per response, including base64 overhead. The remote integration has been exercised with a simulated server and recorded fixtures. Local MusicGen and RoFormer inference have been tested on CPU with the actual checkpoints.
+Other ACE-Step variants, MiniMax, HeartMuLa, YuE, Stable Audio, other separation models, voice conversion and MuScriptor still depend on audio.cpp. The local ACE-Step task takes supplied lyrics. Automatic lyric writing is pending. Remote inference accepts up to 512 MiB per response, including base64 overhead. The remote integration has been exercised with a simulated server and recorded fixtures. Local ACE-Step, MusicGen and RoFormer inference have been tested on CPU with the actual checkpoints.
 
 ## Development checks
 

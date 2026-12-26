@@ -9,10 +9,16 @@ use std::{
 };
 
 mod attention;
+mod cover;
 mod dit;
+mod remix;
 mod vae;
 mod weights;
+pub(super) use remix::{check_source, render_source};
 use weights::Weights;
+
+pub(in crate::library) const COVER: &str = "remix.cover";
+pub(in crate::library) const REPAINT: &str = "remix.repaint";
 
 pub(in crate::library) const ID: &str = "rust-ace-step-turbo";
 pub(super) const TASK: &str = "generate.acestep";
@@ -57,7 +63,7 @@ pub(in crate::library) const PACKAGE: &Package = &Package {
 pub(in crate::library) async fn family(s: &AppState) -> Value {
     let package = PACKAGE.info(s).await;
     json!({"id":ID,"family":"ace_step","displayName":"ACE-Step 1.5 Turbo · Rust",
-        "summary":"Generate 5–300 seconds of stereo music locally with your own lyrics or as an instrumental. The first install downloads 6.33 GB from Hugging Face.",
+        "summary":"Generate songs, cover a WAV or repaint a selected section locally. The first install downloads 6.33 GB from Hugging Face.",
         "tasks":["music"],"languages":["multilingual"],"packages":[package]})
 }
 
@@ -68,8 +74,45 @@ fn field<'a>(p: &'a Value, k: &str, default: &'a str) -> &'a str {
         .unwrap_or(default)
 }
 
-pub(super) fn validate(p: &mut Value) -> Result<(), Error> {
-    if field(p, "prompt", "").is_empty() {
+// Expand only explicit repeat cues. A bare [Chorus] might intentionally
+// introduce a variation. Store the expanded words with the take for reuse.
+fn expand_chorus(lyrics: &str) -> Result<String, Error> {
+    let mut output = String::new();
+    let mut chorus = Vec::new();
+    let mut collecting = false;
+    for line in lyrics.lines() {
+        let tag = line.trim();
+        if tag.starts_with('[') && tag.ends_with(']') {
+            collecting = tag.eq_ignore_ascii_case("[chorus]");
+            if collecting {
+                chorus.clear()
+            }
+        }
+        if tag.eq_ignore_ascii_case("[repeat chorus]") {
+            if chorus.is_empty() {
+                return Err(bad("Write a [Chorus] with lyrics before [Repeat Chorus]"));
+            }
+            output.push_str("[Chorus]\n");
+            output.push_str(&chorus.join("\n"));
+        } else {
+            if collecting && !tag.is_empty() && !tag.eq_ignore_ascii_case("[chorus]") {
+                chorus.push(line);
+            }
+            output.push_str(line);
+        }
+        output.push('\n');
+        if output.len() > 48000 {
+            return Err(bad("Shorten the repeated lyrics"));
+        }
+    }
+    if output.trim_end().chars().count() > 12000 {
+        return Err(bad("Shorten the repeated lyrics"));
+    }
+    Ok(output.trim_end().to_owned())
+}
+
+pub(super) fn validate(task: &str, p: &mut Value) -> Result<(), Error> {
+    if task != REPAINT && field(p, "prompt", "").is_empty() {
         return Err(bad("Enter a music description"));
     }
     for (key, max) in [
@@ -84,6 +127,13 @@ pub(super) fn validate(p: &mut Value) -> Result<(), Error> {
                 "Invalid {key}. Use at most {max} characters and omit special tokens."
             )));
         }
+    }
+    let lyrics = field(p, "lyrics", "");
+    if lyrics
+        .lines()
+        .any(|line| line.trim().eq_ignore_ascii_case("[repeat chorus]"))
+    {
+        p["lyrics"] = json!(expand_chorus(lyrics)?);
     }
     if !field(p, "language", "en")
         .chars()
@@ -102,7 +152,7 @@ pub(super) fn validate(p: &mut Value) -> Result<(), Error> {
     Ok(())
 }
 
-fn inputs(p: &Value) -> (String, String) {
+fn inputs(p: &Value, instruction: &str) -> (String, String) {
     let prompt = field(p, "prompt", "");
     let lyrics = field(p, "lyrics", "[Instrumental]");
     let language = if lyrics == "[Instrumental]" {
@@ -118,7 +168,7 @@ fn inputs(p: &Value) -> (String, String) {
     let meter = field(p, "timesignature", "N/A");
     let duration = &p["durationSeconds"];
     let caption = format!(
-        "# Instruction\nFill the audio semantic mask based on the given conditions:\n\n\
+        "# Instruction\n{instruction}\n\n\
          # Caption\n{prompt}\n\n# Metas\n- bpm: {bpm}\n- timesignature: {meter}\n\
          - keyscale: {key}\n- duration: {duration} seconds\n<|endoftext|>\n"
     );
@@ -146,11 +196,38 @@ fn silence(bytes: Vec<u8>, dev: &Device) -> candle_core::Result<Tensor> {
         .contiguous()
 }
 
-pub(super) fn render(dir: &FsPath, p: &Value, progress: &AtomicU8) -> Result<Vec<f32>, Error> {
+fn cache_bytes(dev: &Device) -> candle_core::Result<usize> {
+    let mib = match std::env::var("MISO_ACE_CACHE_MIB") {
+        Ok(v) => v
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n <= 8192)
+            .ok_or_else(|| {
+                candle_core::Error::Msg("MISO_ACE_CACHE_MIB must be between 0 and 8192".into())
+            })?,
+        Err(_) if dev.is_cuda() => 1024,
+        Err(_) => 192,
+    };
+    Ok(mib * 1024 * 1024)
+}
+
+pub(super) fn render(
+    dir: &FsPath,
+    p: &Value,
+    source: Option<remix::Source>,
+    progress: &AtomicU8,
+) -> Result<Vec<f32>, Error> {
     let files = PACKAGE.files;
     let tokenizer = tokenizers::Tokenizer::from_bytes(files[0].read(&dir.join(files[0].name))?)
         .map_err(|_| failed("Cannot load the ACE-Step tokenizer"))?;
-    let (caption, words) = inputs(p);
+    let instruction = match &source {
+        None => "Fill the audio semantic mask based on the given conditions:",
+        Some(_) if !p["regionStart"].is_null() => {
+            "Repaint the mask area based on the given conditions:"
+        }
+        Some(_) => "Generate audio semantic tokens based on the given conditions:",
+    };
+    let (caption, words) = inputs(p, instruction);
     let tokenize = |s: String, label: &str, max: usize| {
         let ids = tokenizer
             .encode(s, false)
@@ -163,20 +240,42 @@ pub(super) fn render(dir: &FsPath, p: &Value, progress: &AtomicU8) -> Result<Vec
         Ok(ids)
     };
     let caption = tokenize(caption, "caption", 256)?;
+    let sung = field(p, "lyrics", "");
+    let lyrics_start = if sung.is_empty() || sung.eq_ignore_ascii_case("[instrumental]") {
+        None
+    } else {
+        let prefix = words.split_once("# Lyric\n").ok_or_else(missing)?.0;
+        Some(tokenize(format!("{prefix}# Lyric\n"), "language", 64)?.len())
+    };
     let words = tokenize(words, "lyrics", 2048)?;
+    let lyric_range = lyrics_start.map_or(0..0, |start| start..words.len().saturating_sub(1));
+    let focus = p["lyricFocus"].as_f64().unwrap_or(1.);
     let raw = files[1].read(&dir.join(files[1].name))?;
-    let frames = p["durationSeconds"].as_u64().ok_or_else(missing)? as usize * 25;
+    let frames = match &source {
+        Some(s) => s.frames(),
+        None => p["durationSeconds"].as_u64().ok_or_else(missing)? as usize * 25,
+    };
     let seed = p["seed"].as_u64().ok_or_else(missing)?;
     let infer = || -> candle_core::Result<Vec<f32>> {
         let dev = local::device()?;
+        let mut budget = cache_bytes(&dev)?;
         let silence = silence(raw, &dev)?;
         let qwen = Weights::open(dir, &files[2], &dev)?;
-        let w = Weights::open(dir, &files[3], &dev)?;
+        let mut w = Weights::open(dir, &files[3], &dev)?;
         let decoder = Weights::open(dir, &files[4], &dev)?;
         progress.store(3, Ordering::Relaxed);
         let cond = dit::condition(&qwen, &w, caption.get_ids(), words.get_ids(), &silence)?;
-        progress.store(10, Ordering::Relaxed);
-        let x = dit::sample(&w, &cond, &silence.narrow(0, 0, frames)?, seed, progress)?;
+        let context = match &source {
+            Some(s) => s.context(&w, &decoder, &silence, seed, progress)?,
+            None => dit::Context::full(silence.narrow(0, 0, frames)?)?,
+        };
+        progress.store(18, Ordering::Relaxed);
+        let mut cond = attention::Condition::new(cond, lyric_range, focus, &mut budget)?;
+        w.cache_decoder(budget);
+
+        let x = dit::sample(&w, &mut cond, context, seed, progress)?;
+        drop(w);
+        drop(cond);
         vae::decode(&decoder, &x, progress)
     };
     let audio = infer().map_err(|e| {
@@ -186,22 +285,38 @@ pub(super) fn render(dir: &FsPath, p: &Value, progress: &AtomicU8) -> Result<Vec
     if audio.len() != frames * 1920 * 2 || audio.iter().any(|x| !x.is_finite()) {
         return Err(failed("Invalid ACE-Step waveform"));
     }
-    Ok(audio)
+    Ok(match source {
+        Some(s) => s.finish(audio),
+        None => audio,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn repeat_cues_reuse_only_the_last_supplied_chorus() {
+        assert!(expand_chorus("[Verse]\nLine one\n[Repeat Chorus]").is_err());
+        let song="[Chorus]\nFirst line\n[Verse]\nAnother line\n[Chorus]\nSecond line\nThird line\n[repeat chorus]";
+        let task = registry::task(TASK, ID).unwrap();
+        let p = task
+            .validate(&json!({"prompt":"folk","lyrics":song}))
+            .unwrap();
+        assert_eq!(p["lyrics"],"[Chorus]\nFirst line\n[Verse]\nAnother line\n[Chorus]\nSecond line\nThird line\n[Chorus]\nSecond line\nThird line");
+        assert_eq!(task.validate(&p).unwrap(), p);
+    }
+    #[test]
     fn captions_and_lyrics_are_separate() {
         let task = registry::task(TASK, ID).unwrap();
         let p = task.validate(&json!({"prompt":"soft folk"})).unwrap();
         assert!(p["seed"].is_u64());
-        let (caption, words) = inputs(&p);
+        assert_eq!(p["lyricFocus"], 1);
+        let (caption, words) = inputs(&p, "instruction");
         assert!(caption.contains("- duration: 180 seconds"));
         assert!(words.contains("[Instrumental]"));
         let (caption, words) = inputs(
             &json!({"prompt":"soul","language":"fr","lyrics":"[Verse]\nLe ciel se déplie","durationSeconds":90,"bpm":105}),
+            "instruction",
         );
         assert!(caption.contains("- bpm: 105"));
         assert!(!caption.contains("Le ciel"));
@@ -224,7 +339,7 @@ mod tests {
                 "language":"en","bpm":110,"durationSeconds":seconds,"seed":234
             }))
             .unwrap();
-        let pcm = render(FsPath::new(&dir), &params, &AtomicU8::new(0)).unwrap();
+        let pcm = render(FsPath::new(&dir), &params, None, &AtomicU8::new(0)).unwrap();
         assert_eq!(pcm.len(), seconds.parse::<usize>().unwrap() * 96000);
         assert!(pcm.iter().any(|x| x.abs() > 0.001));
         assert!(pcm

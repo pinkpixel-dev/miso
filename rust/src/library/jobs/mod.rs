@@ -9,7 +9,7 @@ pub mod installs;
 mod local;
 pub(super) mod musicgen;
 mod native;
-mod registry;
+pub(super) mod registry;
 pub(super) const LOCAL_MIDI: &str = "rust-yin";
 mod results;
 pub(super) mod roformer;
@@ -159,6 +159,10 @@ fn enqueue(db: &mut Connection, p: &str, default: &str, body: Value) -> Result<V
         && one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?["format"] != "wav"
     {
         return Err(bad("Local transcription requires a WAV"));
+    }
+    if model == ace::ID && task.id != ace::TASK {
+        let info = one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?;
+        ace::check_source(&info)?;
     }
     if model == roformer::ID {
         let info = one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?;

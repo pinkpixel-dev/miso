@@ -6,6 +6,10 @@ pub async fn tasks() -> ResultJson {
         serde_json::from_str(include_str!("../../registry/tasks.json")).map_err(internal)?;
     for task in &mut tasks {
         let id = match task["id"].as_str() {
+            Some(jobs::ace::COVER | jobs::ace::REPAINT) => {
+                task["modelFields"] = json!({(jobs::ace::ID):jobs::registry::remix_fields(task)});
+                jobs::ace::ID
+            }
             Some("stems.separate") => jobs::roformer::ID,
             Some("analyze.midi") => jobs::LOCAL_MIDI,
             _ => continue,
