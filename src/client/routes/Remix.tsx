@@ -43,6 +43,7 @@ export function RemixRoute() {
     tasks,
     catalog,
     jobs,
+    allJobs,
     loading,
     error,
     importing,
@@ -271,13 +272,13 @@ export function RemixRoute() {
                     into the repaint form.
                   */}
                   <RemixForm
-                    key={task.id}
+                    key={task.id === 'remix.repair' ? `${task.id}:${asset.id}` : task.id}
                     task={task}
                     asset={asset}
                     assets={assets}
                     region={region}
                     catalog={catalog}
-                    jobs={jobs}
+                    jobs={allJobs}
                     onSubmit={submit}
                   />
                 </div>

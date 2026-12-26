@@ -57,6 +57,38 @@ pub(in crate::library) fn remix_fields(base: &Value) -> Vec<Value> {
     );
     fields
 }
+pub(in crate::library) fn repair_spec() -> Value {
+    let mut spec: Value = serde_json::from_str(ace::SPEC).expect("ACE-Step definition");
+    spec["id"] = json!(ace::REPAIR);
+    spec["label"] = json!("Repair English lyrics");
+    spec["shortLabel"] = json!("Lyric repairs");
+    spec["summary"]=json!("Check the full song and repaint up to three suspect sections, starting with the final chorus. Saves a separate take.");
+    spec["inputRoles"] = json!(["source"]);
+    spec["vocals"] = json!("required");
+    spec.as_object_mut().unwrap().remove("guidedPrompt");
+    let fields = spec["fields"].as_array_mut().unwrap();
+    fields.retain(|v| {
+        !matches!(
+            v["name"].as_str(),
+            Some("lyricCheck" | "durationSeconds" | "lyricTiming" | "lyricGuide" | "language")
+        )
+    });
+    fields.insert(2,json!({
+        "name":"repairScope","label":"Repair scope","kind":"choice","required":false,"default":"whole",
+        "values":[{"value":"whole","label":"Whole song"},{"value":"final","label":"Final chorus only"}],
+        "help":"Use [Chorus] or [Final Chorus] for the last chorus. An identical earlier chorus with a clean transcript may be reused with crossfades."
+    }));
+    for f in fields {
+        if f["name"] == "prompt" {
+            f["required"] = json!(false);
+        }
+        if f["name"] == "lyrics" {
+            f["required"] = json!(true);
+            f["help"]=json!("Enter the complete English lyrics, including each chorus. Use [Repeat Chorus] for identical repeats.");
+        }
+    }
+    spec
+}
 pub(super) fn task(id: &str, model: &str) -> Result<&'static Task, Error> {
     if model == ace::ID && matches!(id, ace::COVER | ace::REPAINT) {
         static REMIX: LazyLock<Vec<Task>> = LazyLock::new(|| {
@@ -74,6 +106,12 @@ pub(super) fn task(id: &str, model: &str) -> Result<&'static Task, Error> {
                 .collect()
         });
         return REMIX.iter().find(|t| t.id == id).ok_or_else(missing);
+    }
+    if id == ace::REPAIR && model == ace::ID {
+        static REPAIR: LazyLock<Task> = LazyLock::new(|| {
+            serde_json::from_value(repair_spec()).expect("ACE-Step repair definition")
+        });
+        return Ok(&REPAIR);
     }
     if id == ace::TASK && model == ace::ID {
         static LOCAL: LazyLock<Task> =

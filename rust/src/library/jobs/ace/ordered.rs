@@ -56,11 +56,15 @@ pub fn plan(
     let mut cursor = 0.;
     let mut lines = 0;
     let mut events = Vec::new();
+    let mut last_chorus = None;
     for raw in lyrics.split_inclusive('\n') {
         let line = raw.trim();
         let start = byte + raw.len() - raw.trim_start().len();
         byte += raw.len();
         if line.starts_with('[') && line.ends_with(']') {
+            if super::chorus(line) {
+                last_chorus = Some(cursor);
+            }
             let cue = line.to_ascii_lowercase();
             if matches!(
                 cue.as_str(),
@@ -94,7 +98,12 @@ pub fn plan(
     // Short lyrics need more flexibility and long songs need a bounded
     // neighborhood to disambiguate repeated sections.
     let width = (0.96 / lines as f32).min(0.16).max(3.0 / cursor).min(0.22);
-    Some(Timing::ordered(centers, span, strength, width))
+    // Give the closing chorus up to 25% more phrasing room from the
+    // instrumental tail without moving earlier lines or shortening a take.
+    let ending = last_chorus
+        .map(|at| at / cursor)
+        .filter(|&at| span.len() >= 45 * 25 && (0.5..1.).contains(&at));
+    Some(Timing::ordered(centers, span, strength, width, ending))
 }
 
 #[cfg(test)]
@@ -188,4 +197,35 @@ mod tests {
         };
         assert!(peak(1) < peak(2) && peak(2) < peak(3) && peak(3) < peak(4));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn final_chorus_uses_outro_room_without_shifting_the_verse() {
+    use candle_core::Device;
+    let text = format!(
+        "{}[Chorus]\nStay with me\nUntil tomorrow\n",
+        "Come on home tonight\n".repeat(18)
+    );
+    let offsets = [(0, 4), (text.find("tomorrow").unwrap(), text.len() - 1)];
+    let rows = |s: &str| {
+        plan(s, 0, &offsets, 0..3750, 1.)
+            .unwrap()
+            .bias(1875, &[0., 0.], &Device::Cpu)
+            .unwrap()
+            .to_vec2::<f32>()
+            .unwrap()
+    };
+    let old = rows(&text.replace("[Chorus]", "[Bridge]"));
+    let new = rows(&text);
+    assert_eq!(new[..1300], old[..1300]);
+    let peak = |rows: &[Vec<f32>]| {
+        rows.iter()
+            .enumerate()
+            .max_by(|a, b| a.1[1].total_cmp(&b.1[1]))
+            .unwrap()
+            .0
+    };
+    assert!(peak(&new) > peak(&old));
+    assert!(new.last().unwrap()[1] < old.last().unwrap()[1]);
 }

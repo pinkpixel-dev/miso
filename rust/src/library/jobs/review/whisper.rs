@@ -1,6 +1,6 @@
 //! Greedy Whisper base.en inference with per-window decoder key/value
 //! caches. The recognizer never sees the supplied lyrics or caption.
-use super::audio;
+use super::{audio, timing::Alignment};
 use candle_core::{Device, Result, Tensor};
 use candle_nn::ops::{layer_norm, softmax_last_dim};
 use std::collections::HashMap;
@@ -10,6 +10,20 @@ pub(super) struct Reader {
     tokenizer: tokenizers::Tokenizer,
     suppress: Vec<usize>,
 }
+pub(super) struct Reading {
+    parts: Vec<(std::ops::Range<usize>, String)>,
+    pub centers: Vec<usize>,
+}
+impl Reading {
+    pub fn text(&self) -> String {
+        self.parts
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
 type Kv = (Tensor, Tensor);
 
 impl Reader {
@@ -60,11 +74,23 @@ impl Reader {
         ))
     }
     fn attend(&self, x: &Tensor, key: &str, (k, v): &Kv) -> Result<Tensor> {
+        self.attend_timed(x, key, (k, v), None)
+    }
+    fn attend_timed(
+        &self,
+        x: &Tensor,
+        key: &str,
+        (k, v): (&Tensor, &Tensor),
+        mut alignment: Option<(&mut Alignment, usize)>,
+    ) -> Result<Tensor> {
         let q = self.heads(x, &format!("{key}.q_proj"))?;
         let mut parts = Vec::new();
         for i in (0..x.dim(0)?).step_by(128) {
             let q = q.narrow(1, i, 128.min(x.dim(0)? - i))?.contiguous()?;
             let a = softmax_last_dim(&q.matmul(&k.t()?)?.affine(0.125, 0.)?)?;
+            if let Some((timing, layer)) = alignment.take() {
+                timing.collect(layer, &a)?;
+            }
             parts.push(a.matmul(v)?.transpose(0, 1)?.flatten_from(1)?);
         }
         self.linear(&Tensor::cat(&parts, 0)?, &format!("{key}.out_proj"))
@@ -95,7 +121,7 @@ impl Reader {
         self.norm(&x, "encoder.layer_norm")
     }
 
-    fn segment(&self, samples: &[f32]) -> Result<String> {
+    fn segment(&self, samples: &[f32], mut alignment: Option<&mut Alignment>) -> Result<String> {
         const END: usize = 50256;
         let encoded = self.encode(samples)?;
         let mut cross = Vec::new();
@@ -122,7 +148,16 @@ impl Reader {
                 *slot = Some(pair);
                 let att = format!("{layer}.encoder_attn");
                 let h = self.norm(&x, &format!("{att}_layer_norm"))?;
-                x = (x + self.attend(&h, &att, &cross[i])?)?;
+                x = (x + self.attend_timed(
+                    &h,
+                    &att,
+                    (&cross[i].0, &cross[i].1),
+                    if step > 0 {
+                        alignment.as_deref_mut().map(|a| (a, i))
+                    } else {
+                        None
+                    },
+                )?)?;
                 x = self.feed_forward(x, &layer)?;
             }
             let h = self.norm(&x, "decoder.layer_norm")?;
@@ -152,17 +187,63 @@ impl Reader {
             }
             ids.push(next as u32);
         }
+        if let Some(alignment) = alignment {
+            let tokens = ids[2..]
+                .iter()
+                .map(|id| {
+                    self.tokenizer
+                        .decode(&[*id], true)
+                        .map_err(candle_core::Error::wrap)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let words = alignment.words(&tokens, samples.len().div_ceil(320));
+            alignment.centers = words;
+        }
         self.tokenizer
             .decode(&ids[2..], true)
             .map_err(candle_core::Error::wrap)
     }
     pub fn transcribe(&self, pcm: &[f32]) -> Result<String> {
-        let mut transcript = Vec::new();
+        Ok(self.read(pcm, false)?.text())
+    }
+    fn detect(&self, samples: &[f32], alignment: Option<&mut Alignment>) -> Result<String> {
+        if samples.iter().any(|x| x.abs() > 0.0001) {
+            self.segment(samples, alignment)
+        } else {
+            Ok(String::new())
+        }
+    }
+    pub fn read(&self, pcm: &[f32], timed: bool) -> Result<Reading> {
+        let mut parts = Vec::new();
+        let mut centers = Vec::new();
+        let mut offset = 0;
         for samples in audio::windows(&audio::mono(pcm)) {
-            if samples.iter().any(|x| x.abs() > 0.0001) {
-                transcript.push(self.segment(samples)?);
+            let mut align = Alignment::default();
+            let text = self.detect(samples, timed.then_some(&mut align))?;
+            centers.extend(align.centers.into_iter().map(|t| offset * 3 + t * 960));
+            parts.push((offset..offset + samples.len(), text));
+            offset += samples.len();
+        }
+        Ok(Reading { parts, centers })
+    }
+    // Keep the same quiet cuts so an edit cannot change how later verses
+    // are split. Only re-run windows touched by the splice or FIR filter.
+    pub fn recheck(
+        &self,
+        pcm: &[f32],
+        previous: &Reading,
+        edit: std::ops::Range<usize>,
+    ) -> Result<Reading> {
+        let mono = audio::mono(pcm);
+        let mut parts = previous.parts.clone();
+        for (range, text) in &mut parts {
+            if range.start * 3 < edit.end + 24 && range.end * 3 + 24 > edit.start {
+                *text = self.detect(&mono[range.clone()], None)?;
             }
         }
-        Ok(transcript.join(" "))
+        Ok(Reading {
+            parts,
+            centers: Vec::new(),
+        })
     }
 }

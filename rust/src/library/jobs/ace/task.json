@@ -199,9 +199,13 @@
         {
           "value": "compare",
           "label": "Compare takes"
+        },
+        {
+          "value": "repair",
+          "label": "Auto-repaint errors"
         }
       ],
-      "help": "Requires local Whisper base.en. Compare takes tries the other timing mode if words differ and saves only the closer take. It can double generation time."
+      "help": "Requires local Whisper base.en. Compare takes can double generation time. Auto-repaint tries up to three sections, starting with the final chorus, and keeps only repairs that score better. An earlier matching chorus may be reused."
     },
     {
       "name": "deEss",

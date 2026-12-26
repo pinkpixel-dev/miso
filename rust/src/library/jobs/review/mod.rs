@@ -4,7 +4,18 @@ use std::{path::Path as FsPath, sync::atomic::Ordering};
 
 mod align;
 mod audio;
+mod chorus;
+mod repair;
+mod timing;
 mod whisper;
+pub(super) use repair::run as repair_song;
+
+pub(in crate::library) fn enabled(p: &Value) -> bool {
+    matches!(
+        p["lyricCheck"].as_str(),
+        Some("report" | "compare" | "repair")
+    )
+}
 
 pub(in crate::library) const ID: &str = "rust-whisper-base-en";
 pub(in crate::library) const PACKAGE: &Package = &Package {
@@ -121,7 +132,17 @@ pub(super) fn generate(
     queue: &Queue,
 ) -> Result<(Vec<f32>, Option<Value>), Error> {
     let progress = &queue.decoded_percent;
-    if !matches!(p["lyricCheck"].as_str(), Some("report" | "compare")) {
+    if p["lyricCheck"] == "repair" {
+        let mut pcm = ace::render(dir, p, None, progress)?;
+        // Work at the published volume so edits never rescale good sections.
+        let peak = pcm.iter().fold(1f32, |m, x| m.max(x.abs()));
+        for v in &mut pcm {
+            *v = (*v / peak * 32767.).round() / 32768.;
+        }
+        let (pcm, report) = repair::run(dir, p, queue, pcm, false)?;
+        return Ok((pcm, Some(report)));
+    }
+    if !enabled(p) {
         return Ok((ace::render(dir, p, None, progress)?, None));
     }
     validate(p)?;
@@ -248,7 +269,11 @@ mod tests {
             .samples::<i16>()
             .map(|v| v.unwrap() as f32 / 32768.)
             .collect::<Vec<_>>();
-        let result = model.transcribe(&pcm).unwrap();
+        let reading = model.read(&pcm, true).unwrap();
+        let result = reading.text();
+        let centers = reading.centers;
+        assert_eq!(align::normalize(&result).len(), centers.len());
+        assert!(centers.is_sorted() && centers.last().is_some_and(|&t| t < pcm.len() / 2));
         println!("{result}");
         if let Some(file) = std::env::var_os("MISO_WHISPER_LYRICS") {
             let lyrics = std::fs::read_to_string(file).unwrap();

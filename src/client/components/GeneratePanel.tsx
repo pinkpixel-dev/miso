@@ -274,7 +274,7 @@ export function GeneratePanel({
   };
 
   const checking = chosenModel === 'rust-ace-step-turbo' && !instrumental &&
-    (fieldValues.lyricCheck === 'report' || fieldValues.lyricCheck === 'compare');
+    (fieldValues.lyricCheck === 'report' || fieldValues.lyricCheck === 'compare' || fieldValues.lyricCheck === 'repair');
   const checkerReady = catalog?.families.some((family) =>
     family.packages.some((pkg) => pkg.id === 'rust-whisper-base-en' && pkg.installed));
   const english = /^en(?:-|$)/i.test(fieldValues.language?.trim() || 'en');

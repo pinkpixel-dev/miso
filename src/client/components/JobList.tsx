@@ -83,9 +83,11 @@ function Row({ job, onCancel }: { job: Job; onCancel: (jobId: string) => void })
             {job.decodedPercent === 100 ? 'Rendering WAV'
               : job.lyricPhase === 1 ? 'Checking sung words'
               : job.lyricPhase === 3 ? 'Comparing the two vocals'
+              : job.lyricPhase === 4 ? `Repainting lyrics · ${job.decodedPercent}%`
+              : job.lyricPhase === 5 ? 'Checking the repainted section'
               : `${job.lyricPhase === 2 ? 'Generating alternate take' : 'Generating audio'} · ${job.decodedPercent}%`}
             <progress aria-label="Music generation" className="block h-1 w-full accent-accent"
-              max={100} value={job.lyricPhase === 1 || job.lyricPhase === 3 ? undefined : job.decodedPercent} />
+              max={100} value={job.lyricPhase === 1 || job.lyricPhase === 3 || job.lyricPhase === 5 ? undefined : job.decodedPercent} />
           </div>
         )}
         {job.state === 'running' ? (

@@ -8,6 +8,7 @@ pub struct Timing {
     span: Range<usize>,
     strength: f32,
     ordered_width: Option<f32>,
+    ending: Option<f32>,
 }
 
 impl Timing {
@@ -16,12 +17,14 @@ impl Timing {
         span: Range<usize>,
         strength: f32,
         width: f32,
+        ending: Option<f32>,
     ) -> Self {
         Self {
             centers,
             span,
             strength,
             ordered_width: Some(width),
+            ending,
         }
     }
 
@@ -67,6 +70,7 @@ impl Timing {
             span,
             strength,
             ordered_width: None,
+            ending: None,
         })
     }
 
@@ -77,7 +81,17 @@ impl Timing {
         for i in 0..queries {
             let position = (2 * i + 1) as f32;
             let t = (position - self.span.start as f32) / self.span.len() as f32;
-            let center = ((t - 0.05) / 0.86).clamp(0., 1.);
+            let raw = (t - 0.05) / 0.86;
+            let center = match self.ending {
+                Some(at) if raw > at => {
+                    // Continue beyond the final word instead of holding its
+                    // peak through the remaining instrumental tail.
+                    let length = 1. - at;
+                    let extra = (length * 0.25).min(0.05 / 0.86);
+                    at + (raw - at) * length / (length + extra)
+                }
+                _ => raw.clamp(0., 1.),
+            };
             let row = values.len();
             values.extend_from_slice(base);
             if (0.0..=1.).contains(&t) {

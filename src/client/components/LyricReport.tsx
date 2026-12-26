@@ -14,7 +14,32 @@ export function LyricReport({ review, lyrics }: { review: LyricReview; lyrics: s
         The automatic transcript differs from the {score.words} written words by {score.edits} edits.
         Singing can be hard to transcribe. Listen before changing the lyrics.
       </p>
-      {review.takes.map((candidate, index) => (
+      {review.before && review.repairs && (
+        <div className="mt-2">
+          <h4 className="font-semibold">
+            {review.finalOnly ? 'Final chorus repair · full-song scores' : 'Automatic repaint'}
+          </h4>
+          <p>
+            Before → saved · {review.before.edits} → {score.edits} word edits · {review.before.missing} → {score.missing} missing · {review.before.repeated} → {score.repeated} repeated
+          </p>
+          {review.repairs.length === 0 && (
+            <p>{score.edits === 0 ? 'No repair needed.' : review.finalOnly
+              ? 'No reliable final chorus edit was needed or available. Audio unchanged.'
+              : 'Could not locate a reliable section to repaint. Audio unchanged.'}</p>
+          )}
+          {review.repairs.map((edit) => (
+            <p key={edit.start} className="mt-1">
+              {edit.finalChorus && 'Final chorus · '}
+              {edit.firstLine === edit.lastLine ? `Line ${edit.firstLine}` : `Lines ${edit.firstLine}–${edit.lastLine}`}
+              {' · '}{edit.start.toFixed(2)}–{edit.end.toFixed(2)} s · {edit.status === 'accepted'
+                ? edit.chorusFrom !== undefined
+                  ? `Reused matching chorus from ${edit.chorusFrom.toFixed(2)} s`
+                  : 'Repaint saved' : edit.status === 'failed' ? 'Repair failed, original kept' : 'Original kept'}
+            </p>
+          ))}
+        </div>
+      )}
+      {!review.source && review.takes.map((candidate, index) => (
         <p className="mt-1" key={index}>
           {index === review.selected ? 'Saved' : 'Alternate'} · {candidate.guide === 'ordered'
             ? 'Word timing' : candidate.timing ? `Line timing ${candidate.timing}` : 'Free timing'}

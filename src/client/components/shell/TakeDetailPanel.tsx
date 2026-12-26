@@ -326,6 +326,13 @@ export function TakeDetailPanel({
                     <h3 className="mb-2 text-sm font-medium text-ink">Lyrics</h3>
                     <RecordedText value={lyrics} missing="No lyrics were recorded for this job." />
                     {job.lyricReview && <LyricReport review={job.lyricReview} lyrics={lyrics ?? ''} />}
+                    {lyrics && job.taskId !== 'remix.repaint' && tasks.some((t) => t.id === 'remix.repair') &&
+                      /^en(?:-|$)/i.test(String(job.params.language || 'en')) && (
+                      <Link to={remixPath(asset.projectId, asset.id, 'remix.repair')} onClick={onClose}
+                        className="mt-2 inline-block text-sm text-accent underline">
+                        Repair English lyrics
+                      </Link>
+                    )}
                   </section>
                 </div>
               )}

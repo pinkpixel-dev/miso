@@ -100,7 +100,20 @@ export function RemixForm({
   const local = chosen?.id === 'rust-mel-roformer';
   const ace = chosen?.id === 'rust-ace-step-turbo';
   const fields = (chosen && task.modelFields?.[chosen.id]) ?? task.fields;
-  const values = { ...initialValues(fields), ...edits };
+  const repair = task.id === 'remix.repair';
+  const checkerMissing = repair && !catalog?.families.some((family) =>
+    family.packages.some((pkg) => pkg.id === 'rust-whisper-base-en' && pkg.installed));
+  const original = repair ? jobs.find((job) => job.outputAssetIds.includes(asset.id)) : undefined;
+  const values = initialValues(fields);
+  // A manual repaint only records the replacement phrase. Never suggest it
+  // as the lyric sheet for the whole recording.
+  if (original && original.taskId !== 'remix.repaint') {
+    for (const field of fields) {
+      const v = original.params[field.name];
+      if (typeof v === 'string' || typeof v === 'number') values[field.name] = String(v);
+    }
+  }
+  Object.assign(values, edits);
   const invalidWave = asset.format !== 'wav' || (asset.channels ?? 1) > 2;
   const unsupported = (local && invalidWave) || (ace && (
     invalidWave || !asset.durationSeconds || asset.durationSeconds < 1 || asset.durationSeconds > 300
@@ -116,7 +129,9 @@ export function RemixForm({
     if (!field.required || REGION_FIELDS.has(field.name)) return false;
     return (values[field.name] ?? '').trim() === '';
   });
-  const missing = missingField || missingRequiredRole(task, roleAssets);
+  const missingChorus = repair && values.repairScope === 'final' &&
+    !/^\s*\[(?:(?:last |final )?chorus|chorus (?:final|\d+))\]\s*$/im.test(values.lyrics ?? '');
+  const missing = missingChorus || checkerMissing || missingField || missingRequiredRole(task, roleAssets);
 
   const setValue = (name: string, value: string) => {
     setEdits({ ...edits, [name]: value });
@@ -124,7 +139,7 @@ export function RemixForm({
   };
 
   async function submit() {
-    if (!chosen || unsupported) return;
+    if (!chosen || unsupported || missing) return;
     setSubmitting(true);
 
     const params: Record<string, string | number> = {};
@@ -189,9 +204,19 @@ export function RemixForm({
         <p className="text-sm text-ink-muted">
           {unsupported
             ? 'Choose a mono or stereo WAV between 1 and 300 seconds.'
+            : repair
+              ? 'Check the full English lyric sheet before submitting. Repainting changes the whole mix within each edit. The original stays in the project.'
             : task.id === 'remix.repaint'
               ? 'Rust regenerates the selection and fades inside its edges. Strength zero keeps the original audio.'
               : 'Rust follows the source arrangement. Enter the words you want sung or leave lyrics empty for an instrumental.'}
+        </p>
+      )}
+      {missingChorus && (
+        <p role="status" className="text-sm text-warn">Mark the last chorus with [Chorus] or [Final Chorus].</p>
+      )}
+      {checkerMissing && (
+        <p role="status" className="text-sm text-warn">
+          Install Whisper base.en in <Link className="underline" to="/models">Models</Link> to check and repair lyrics.
         </p>
       )}
       {local && (

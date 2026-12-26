@@ -30,7 +30,7 @@ If the words may run past the chosen duration, **Create** offers a longer take. 
 
 In **Create**, **Cover** or **Repaint**, start with one sung line per line of text. Compare takes at the same seed and length. The following local settings are optional and saved with the job.
 
-- **Follow words in order** (`lyricGuide=ordered`) gives each occurrence of a word its own place in the song. It gives the singer some room to look ahead and reduces attention to earlier phrases more quickly. The time window follows the number of lines, so it stays narrow on a long lyric sheet. Each explicit chorus repeat is treated separately. Standalone `[Break]`, `[Instrumental]`, `[Instrumental Break]`, `[Interlude]` and `[Solo]` cues reserve extra space. This mode replaces the line timing setting. It uses a soft guide and can still miss words.
+- **Follow words in order** (`lyricGuide=ordered`) gives each occurrence of a word its own place in the song. It gives the singer some room to look ahead and reduces attention to earlier phrases more quickly. The time window follows the number of lines, so it stays narrow on a long lyric sheet. Each explicit chorus repeat is treated separately. For songs of at least 45 seconds with a chorus starting in the second half of the lyric plan, the last chorus and any remaining lines get up to 25% more phrasing time from the outro, capped at 5% of the song. This changes ordered timing for those seeds without moving earlier lines. Standalone `[Break]`, `[Instrumental]`, `[Instrumental Break]`, `[Interlude]` and `[Solo]` cues reserve extra space. This mode replaces the line timing setting. It uses a soft guide and can still miss words.
 - **Free or line timing** (`lyricGuide=lines`, the default) preserves the previous behavior. **Line timing** under **Advanced options** (`lyricTiming`, 0–2) softly favors successive lines as the song progresses. Try 1 for skipped or repeated lines, or 0 for free phrasing. The guide uses relative line lengths and reserves time at the beginning and end. It needs at least two sung lines and ignores section headings. For repaint it follows the selected interval. It cannot force exact word alignment.
 - **Lead vocal** (`vocalStyle`) adds performance direction to the caption. **Clear studio lead** (`clear`) asks for precise diction and sparse accompaniment. **Warm and intimate** (`warm`) asks for softer dynamics. **Follow prompt** (`original`) leaves the caption alone.
 - **Vocal presence** (`vocalPresence`, 0–3 dB) adds broad 2.6 kHz EQ to the stereo center before export. Try 1 dB if the vocal is buried. This also affects centered instruments. It runs before the repaint splice, keeping the surrounding audio intact.
@@ -43,7 +43,7 @@ The default follows your prompt with free timing. Both EQ controls default to 0 
 For English songs, **Models → Whisper base.en · Rust** installs an optional 293 MB package. It runs locally on the CPU. The singer still uses ACE-Step. The checker receives the generated mix without the written lyrics or prompt, then the app compares its transcript with the expanded lyric sheet. You can use word timing in other languages with checking off.
 
 1. In **Create**, choose the local ACE-Step package. Enter your lyrics and set the vocal language to `en`. Write out intentional variations and use `[Repeat Chorus]` for verbatim repeats. Make sure the song has enough time for the words.
-2. Try **Follow words in order** with **Clear studio lead**. Under **English lyric check**, choose **Check once** (`lyricCheck=report`) to score one take or **Compare takes** (`lyricCheck=compare`) to try another timing mode if the first transcript differs. The default is **Off** (`off`). The check applies to song creation only.
+2. Try **Follow words in order** with **Clear studio lead**. Under **English lyric check**, choose **Check once** (`lyricCheck=report`) to score one take or **Compare takes** (`lyricCheck=compare`) to try another timing mode if the first transcript differs. Choose **Auto-repaint errors** (`lyricCheck=repair`) for a single generation followed by targeted repairs. The default is **Off** (`off`).
 3. Open **Lyric check** on the finished job or under **Lyrics** in the take details. The report remains available after you clear the queue. Review possible missing words, line numbers in the expanded lyrics, extra repeated phrases and the transcript. Listen before editing. Singing, backing vocals, pronunciation and loud instruments can all cause recognition errors. For an isolated mistake, use **Repaint** on that phrase with the replacement words.
 
 **Compare takes** can roughly double generation time. It keeps the same seed, caption, duration and lyrics. If you start with word timing, the alternate uses line timing at your previous strength or 1 when it was off. Otherwise the alternate uses word timing. The score counts word edits, with an additional penalty per missing or repeated word. Written repetitions are allowed. The first take wins ties and is preserved if the alternate fails. Only the selected WAV is published. The queue retains your submitted settings and the `lyricReview` field records the selected timing mode, both scores when available and the selected transcript. Scores estimate word coverage. Judge musical quality by ear.
@@ -54,6 +54,38 @@ For offline setup, place `config.json`, `tokenizer.json` and `model.safetensors`
 MISO_WHISPER_DIR="$MISO_DATA_DIR/models/whisper-base.en" \
 MISO_WHISPER_WAV=/path/to/take.wav MISO_WHISPER_LYRICS=/path/to/lyrics.txt \
 cargo test --release --locked --manifest-path rust/Cargo.toml whisper_checkpoint -- --ignored --nocapture
+```
+
+### Automatically repair English lyrics
+
+Install **ACE-Step 1.5 Turbo · Rust** and **Whisper base.en · Rust** under **Models**. The checker runs on the CPU and ACE-Step uses your configured devices.
+
+- **New song** — In **Create**, set the vocal language to `en`, supply the full lyrics and choose **English lyric check → Auto-repaint errors**. Try **Follow words in order** and give the singer enough time for every chorus.
+- **Saved take or imported WAV** — Open **Remix → Repair English lyrics**. Check the full lyric sheet. The form can reuse a saved song's lyrics and settings. For an import, supply the complete words and optionally describe the music and voice. Choose **Whole song** or **Final chorus only**. The source stays in your project and the job saves a separate take.
+- **Choruses** — Mark the last one with `[Chorus]` or `[Final Chorus]`. Use `[Repeat Chorus]` after a written `[Chorus]` for a verbatim repeat. Write variations in full. The final-only option requires a chorus heading.
+
+The checker estimates word positions from Whisper attention and aligns the transcript to the expanded lyrics. It prioritizes the last chorus, repeated phrases and other word errors. It attempts up to three non-overlapping sections of 2–24 seconds. Unreliable alignments and sections with too little room can be skipped. An entirely absent last chorus needs a preceding vocal anchor and enough space at the end.
+
+For a verbatim closing chorus, the worker may crossfade a clean earlier performance from the same song into the available space. This reuses the backing music too. It requires identical written lines and a matching earlier transcript. The replacement must have no missing, extra or repeated words. A chorus of at least 12 words can have one substitution. Otherwise the worker tries native ACE-Step repaint with the intended lines, word timing and surrounding audio. Repainting changes the whole mix inside the edit. Check the transitions, arrangement and vocal tone by ear.
+
+The checker re-transcribes affected windows using the original cuts and rescoring covers the whole song. A repair must lower both the section and song penalties, with no increase in total word edits, skipped or repeated words on any line, or penalties elsewhere. A tie or failed repair keeps the last accepted audio. Only accepted regions change in the working 48 kHz stereo mix. Imports are converted to stereo PCM16 at 48 kHz for export. The original file is never overwritten. Several repairs can take longer than a second full generation.
+
+**Lyric check** in the queue and take details shows before and after counts, line numbers, time ranges, outcomes and any reused chorus. Rejected attempts can leave errors in place. Transcription mistakes can also cause false positives. Use manual **Repaint** for remaining phrases.
+
+API clients can set `lyricCheck` to `repair` on `generate.acestep`. For a saved source use the following job body with a complete lyric sheet. Replace the example asset ID. The optional `repairScope` defaults to `whole`. The saved `lyricReview.repairs` entries use seconds and one-based line numbers in the expanded sheet.
+
+```json
+{
+  "modelId": "rust-ace-step-turbo",
+  "taskId": "remix.repair",
+  "inputs": [{ "role": "source", "assetId": "SOURCE_ASSET_ID" }],
+  "params": {
+    "lyrics": "[Verse]\nMorning finds my window open\n[Chorus]\nTake the long road through the valley\nWhere the river turns to gold\n[Repeat Chorus]",
+    "repairScope": "final",
+    "vocalStyle": "clear",
+    "seed": 234
+  }
+}
 ```
 
 ### Cover or repaint a WAV

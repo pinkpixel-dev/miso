@@ -17,10 +17,11 @@ mod presence;
 mod remix;
 mod vae;
 mod weights;
-pub(super) use remix::{check_source, render_source};
+pub(super) use remix::{check_source, render_source, repaint, source_pcm};
 use weights::Weights;
 
 pub(in crate::library) const COVER: &str = "remix.cover";
+pub(in crate::library) const REPAIR: &str = "remix.repair";
 pub(in crate::library) const REPAINT: &str = "remix.repaint";
 
 pub(in crate::library) const ID: &str = "rust-ace-step-turbo";
@@ -77,6 +78,17 @@ fn field<'a>(p: &'a Value, k: &str, default: &'a str) -> &'a str {
         .unwrap_or(default)
 }
 
+pub(super) fn chorus(tag: &str) -> bool {
+    if !tag.starts_with('[') || !tag.ends_with(']') {
+        return false;
+    }
+    let label = tag.trim_matches(['[', ']']).to_ascii_lowercase();
+    matches!(label.as_str(), "final chorus" | "last chorus" | "chorus")
+        || label
+            .strip_prefix("chorus ")
+            .is_some_and(|v| v == "final" || v.parse::<usize>().is_ok())
+}
+
 // Expand only explicit repeat cues. A bare [Chorus] might intentionally
 // introduce a variation. Store the expanded words with the take for reuse.
 fn expand_chorus(lyrics: &str) -> Result<String, Error> {
@@ -115,7 +127,7 @@ fn expand_chorus(lyrics: &str) -> Result<String, Error> {
 }
 
 pub(super) fn validate(task: &str, p: &mut Value) -> Result<(), Error> {
-    if task != REPAINT && field(p, "prompt", "").is_empty() {
+    if !matches!(task, REPAINT | REPAIR) && field(p, "prompt", "").is_empty() {
         return Err(bad("Enter a music description"));
     }
     for (key, max) in [
@@ -144,8 +156,15 @@ pub(super) fn validate(task: &str, p: &mut Value) -> Result<(), Error> {
     {
         return Err(bad("Enter a vocal language code such as en or fr"));
     }
-    if matches!(p["lyricCheck"].as_str(), Some("report" | "compare")) {
+    if task == REPAIR || review::enabled(p) {
         review::validate(p)?;
+        if p["repairScope"] == "final"
+            && !field(p, "lyrics", "")
+                .lines()
+                .any(|line| chorus(line.trim()))
+        {
+            return Err(bad("Mark the last chorus with [Chorus] or [Final Chorus]"));
+        }
     }
     if p["seed"].is_null() {
         p["seed"] = json!(rand::random::<u32>())

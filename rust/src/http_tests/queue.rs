@@ -796,3 +796,49 @@ async fn local_lyric_checker_is_optional_and_verifies_its_install_before_generat
     .await;
     assert!(!dir.join("model.safetensors").exists());
 }
+
+#[tokio::test]
+async fn english_repair_is_local_only_and_requires_a_source_and_checker() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let tasks = f.api("GET", "tasks", Value::Null, 200).await;
+    let spec = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "remix.repair")
+        .unwrap();
+    assert_eq!(spec["inputRoles"], json!(["source"]));
+    assert_eq!(spec["packageIds"], json!(["rust-ace-step-turbo"]));
+    let fields = spec["fields"].as_array().unwrap();
+    assert!(fields
+        .iter()
+        .any(|f| f["name"] == "lyrics" && f["required"] == true));
+    assert!(!fields
+        .iter()
+        .any(|f| f["name"] == "regionStart" || f["name"] == "durationSeconds"));
+    let asset = f.upload(&p, wav(1, 8000, &vec![1000; 16000])).await;
+    let body = json!({"modelId":"rust-ace-step-turbo","taskId":"remix.repair","params":{"lyrics":"[Chorus]\nLight the way\n[Repeat Chorus]"},"inputs":[{"role":"source","assetId":asset["id"]}]});
+    let err = f.api("POST", &path, body.clone(), 400).await;
+    assert!(err["error"].as_str().unwrap().contains("Whisper"));
+    let err=f.api("POST",&path,json!({"modelId":"rust-ace-step-turbo","taskId":"generate.acestep","params":{"lyrics":"Look around","prompt":"soft solo vocal","lyricCheck":"repair"}}),400).await;
+    assert!(err["error"].as_str().unwrap().contains("Whisper"));
+    let dir = f.dir.path().join("models/whisper-base.en");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["config.json", "model.safetensors", "tokenizer.json"] {
+        fs::write(dir.join(name), b"invalid").unwrap();
+    }
+    let mut invalid = body.clone();
+    invalid["inputs"] = json!([]);
+    f.api("POST", &path, invalid, 400).await;
+    let mut invalid = body.clone();
+    invalid["params"]["lyrics"] = json!("[Instrumental]");
+    f.api("POST", &path, invalid, 400).await;
+    let accepted = f.api("POST", &path, body, 201).await;
+    assert_eq!(accepted["inputs"][0]["assetId"], asset["id"]);
+    assert_eq!(
+        accepted["params"]["lyrics"],
+        "[Chorus]\nLight the way\n[Chorus]\nLight the way"
+    );
+}

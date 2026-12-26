@@ -36,3 +36,40 @@ it('makes a failed alternate visible without losing the initial review', () => {
   expect(html).toContain('The first take was saved');
   expect(html).toContain('Saved · Line timing 1');
 });
+
+it('reports saved and rolled-back edits with their locations in the song', () => {
+  const html = renderToStaticMarkup(<LyricReport lyrics="Song" review={{
+    ...report,
+    source: true,
+    before: { edits: 9, missing: 4, repeated: 3 },
+    repairs: [
+      { start: 122.03, end: 142.3425, firstLine: 44, lastLine: 47, finalChorus: true, before: 16, after: 6, status: 'accepted' },
+      { start: 11, end: 17, firstLine: 4, lastLine: 4, finalChorus: false, before: 6, after: 9, status: 'rejected' },
+      { start: 30, end: 33, firstLine: 9, lastLine: 9, finalChorus: false, before: 6, status: 'failed' },
+    ],
+  }} />);
+  expect(html).toContain('Final chorus · Lines 44–47');
+  expect(html).toContain('122.03–142.34 s · Repaint saved');
+  expect(html).toContain('Line 4 · 11.00–17.00 s · Original kept');
+  expect(html).toContain('Repair failed, original kept');
+  expect(html).toContain('9 → 3 word edits');
+  expect(html).not.toContain('Alternate');
+});
+
+it('distinguishes an unreliable alignment from a clean take', () => {
+  const review = { ...report, before: report.takes[1]!.score, repairs: [] };
+  const html = renderToStaticMarkup(<LyricReport lyrics="Song" review={review} />);
+  expect(html).toContain('Could not locate a reliable section');
+  expect(html).not.toContain('No repair needed');
+});
+
+it('distinguishes a verified earlier chorus from a neural repaint', () => {
+  const html = renderToStaticMarkup(<LyricReport lyrics="Song" review={{
+    ...report, finalOnly: true, before: report.takes[0]!.score,
+    repairs: [{ start: 121, end: 138, firstLine: 41, lastLine: 44, finalChorus: true, before: 32,
+      after: 12, status: 'accepted', chorusFrom: 31.06 }],
+  }} />);
+  expect(html).toContain('Final chorus repair');
+  expect(html).toContain('Reused matching chorus from 31.06 s');
+  expect(html).not.toContain('Repaint saved');
+});

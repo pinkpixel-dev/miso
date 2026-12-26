@@ -130,11 +130,8 @@ pub async fn submit(
 ) -> Result<(StatusCode, Json<Value>), Error> {
     let queue = s.queue.clone();
     if body["modelId"] == ace::ID
-        && body["taskId"] == ace::TASK
-        && matches!(
-            body["params"]["lyricCheck"].as_str(),
-            Some("report" | "compare")
-        )
+        && (body["taskId"] == ace::REPAIR
+            || (body["taskId"] == ace::TASK && review::enabled(&body["params"])))
         && review::PACKAGE.info(&s).await["installed"] != true
     {
         return Err(bad(

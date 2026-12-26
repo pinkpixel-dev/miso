@@ -3,18 +3,35 @@
 use serde::Serialize;
 use std::collections::HashMap;
 
+#[derive(Debug, Default)]
+pub(super) struct Line {
+    pub words: usize,
+    pub missing: usize,
+    pub changed: usize,
+    pub extra: usize,
+    pub repeated: usize,
+    pub first: Option<usize>,
+    pub last: Option<usize>,
+}
+impl Line {
+    pub fn penalty(&self) -> usize {
+        2 * self.missing + self.changed + self.extra + self.repeated
+    }
+}
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Score {
     pub words: usize,
     pub edits: usize,
-    missing: usize,
+    pub missing: usize,
     substitutions: usize,
-    extra: usize,
-    repeated: usize,
+    pub extra: usize,
+    pub repeated: usize,
     missing_lines: Vec<usize>,
     missing_words: Vec<String>,
     repeated_phrases: Vec<String>,
+    #[serde(skip)]
+    pub lines: Vec<Line>,
 }
 
 impl Score {
@@ -25,7 +42,7 @@ impl Score {
     }
 }
 
-fn normalize(line: &str) -> Vec<String> {
+pub(super) fn normalize(line: &str) -> Vec<String> {
     line.to_lowercase()
         .replace(['\'', '’'], "")
         .split(|c: char| !c.is_alphanumeric())
@@ -90,6 +107,7 @@ pub(super) fn compare(lyrics: &str, transcript: &str) -> Score {
         }
     }
     let mut score = Score {
+        lines: lyrics.lines().map(|_| Line::default()).collect(),
         words: n,
         edits: row[m],
         missing: 0,
@@ -100,10 +118,32 @@ pub(super) fn compare(lyrics: &str, transcript: &str) -> Score {
         missing_words: vec![],
         repeated_phrases: vec![],
     };
+    for &line in &lines {
+        score.lines[line - 1].words += 1;
+    }
+    let mut locations = vec![0; m];
+    let mut reference_index = vec![None; m];
     let mut inserted = vec![false; m];
     let (mut i, mut j) = (n, m);
     while i + j > 0 {
-        match trace[i * (m + 1) + j] {
+        let edit = trace[i * (m + 1) + j];
+        if n > 0 {
+            let line = lines[i.saturating_sub(1)] - 1;
+            let details = &mut score.lines[line];
+            if !matches!(edit, Edit::Remove) {
+                locations[j - 1] = line;
+                if !matches!(edit, Edit::Add) {
+                    reference_index[j - 1] = Some(i - 1);
+                }
+            }
+            match edit {
+                Edit::Same => (),
+                Edit::Remove => details.missing += 1,
+                Edit::Change => details.changed += 1,
+                Edit::Add => (),
+            }
+        }
+        match edit {
             Edit::Same => {
                 i -= 1;
                 j -= 1;
@@ -130,7 +170,39 @@ pub(super) fn compare(lyrics: &str, transcript: &str) -> Score {
     }
     score.missing_lines.reverse();
     score.missing_words.reverse();
-    score.repeated_phrases = extra_phrases(&written, &heard, &inserted);
+    let flags = extra_phrases(&written, &heard, &inserted, &reference_index);
+    if n > 0 {
+        // A minimum-cost backtrace can match the second copy and place
+        // the first copy at the end of the previous (correct) line.
+        // Group both performances under the requested line in that case.
+        let mut k = 0;
+        while k < m {
+            if !inserted[k] {
+                k += 1;
+                continue;
+            }
+            let start = k;
+            while k < m && inserted[k] {
+                k += 1;
+            }
+            let len = k - start;
+            if len >= 2
+                && k + len <= m
+                && locations[k] == locations[k + len - 1]
+                && heard[start..k] == heard[k..k + len]
+            {
+                locations.copy_within(k..k + len, start);
+            }
+        }
+        for (index, &flag) in flags.iter().enumerate() {
+            let line = &mut score.lines[locations[index]];
+            line.first.get_or_insert(index);
+            line.last = Some(index);
+            line.extra += usize::from(inserted[index]);
+            line.repeated += usize::from(flag);
+        }
+    }
+    score.repeated_phrases = phrases(&heard, &flags);
     score.repeated = score
         .repeated_phrases
         .iter()
@@ -142,7 +214,12 @@ pub(super) fn compare(lyrics: &str, transcript: &str) -> Score {
 // A repeated phrase can replace a line, in which case edit distance
 // alone calls it substitutions. Count matching runs beyond the reference
 // multiplicity. Mark only later copies and merge overlapping windows.
-fn extra_phrases(written: &[String], heard: &[String], inserted: &[bool]) -> Vec<String> {
+fn extra_phrases(
+    written: &[String],
+    heard: &[String],
+    inserted: &[bool],
+    reference_index: &[Option<usize>],
+) -> Vec<bool> {
     let mut flagged = vec![false; heard.len()];
     for width in [3, 2] {
         let mut expected = HashMap::new();
@@ -150,9 +227,21 @@ fn extra_phrases(written: &[String], heard: &[String], inserted: &[bool]) -> Vec
             *expected.entry(span).or_insert(0usize) += 1;
         }
         let mut seen = HashMap::new();
+        let mut pairs = std::collections::HashSet::new();
         for (i, span) in heard.windows(width).enumerate() {
             let count = seen.entry(span).or_insert(0usize);
             *count += 1;
+            // The recognizer may make the same substitution in two written
+            // choruses. Charge the substitutions, not a phantom repeat.
+            if let (Some(a), Some(b)) = (reference_index[i], reference_index[i + width - 1]) {
+                if b + 1 == a + width
+                    && span != &written[a..=b]
+                    && !inserted[i..i + width].contains(&true)
+                    && !pairs.insert((span, &written[a..=b]))
+                {
+                    continue;
+                }
+            }
             if *count <= expected.get(span).copied().unwrap_or(0).max(1) {
                 continue;
             }
@@ -198,6 +287,9 @@ fn extra_phrases(written: &[String], heard: &[String], inserted: &[bool]) -> Vec
             flagged[i + len..i + 2 * len].fill(true);
         }
     }
+    flagged
+}
+fn phrases(heard: &[String], flagged: &[bool]) -> Vec<String> {
     let mut repeats = vec![];
     let mut i = 0;
     while i < heard.len() {
@@ -255,6 +347,17 @@ mod tests {
         assert_eq!(diff.repeated, 5);
         assert_eq!(compare(partial, partial).repeated, 0);
     }
+    #[test]
+    fn same_misheard_word_in_two_written_choruses_is_not_an_extra_copy() {
+        let sheet = "turns to gold we can sing\nturns to gold we can sing";
+        let heard = sheet.replace("gold", "go");
+        let score = compare(sheet, &heard);
+        assert!(compare(sheet, &format!("{sheet} turns to gold we can sing")).repeated >= 3);
+        assert_eq!(score.substitutions, 2);
+        assert_eq!(score.repeated, 0);
+        assert!(compare(sheet, &format!("{heard} turns to go we can sing")).repeated >= 3);
+    }
+
     #[test]
     fn extra_copy_costs_more_than_a_substitution() {
         let lyrics = "One small step\nThen another";

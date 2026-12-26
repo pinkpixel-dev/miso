@@ -435,6 +435,20 @@ export type VocalMode = 'female' | 'male' | 'duet' | 'instrumental';
 export interface LyricReview {
   selected: number;
   retryFailed: boolean;
+  source?: boolean;
+  finalOnly?: boolean;
+  before?: { edits: number; missing: number; repeated: number };
+  repairs?: {
+    firstLine: number;
+    lastLine: number;
+    start: number;
+    end: number;
+    finalChorus: boolean;
+    chorusFrom?: number;
+    before: number;
+    after?: number;
+    status: 'accepted' | 'rejected' | 'failed';
+  }[];
   transcript: string;
   takes: {
     guide: 'ordered' | 'lines';
@@ -458,8 +472,8 @@ export interface LyricReview {
 export interface Job {
   /** Local MusicGen token generation progress. Audio rendering follows. */
   decodedPercent?: number;
-  /** Render, transcribe, alternate render, alternate transcription. */
-  lyricPhase?: 0 | 1 | 2 | 3;
+  /** Render, transcribe, alternate, compare, repaint, verify. */
+  lyricPhase?: 0 | 1 | 2 | 3 | 4 | 5;
   lyricReview?: LyricReview;
   id: string;
   projectId: string;

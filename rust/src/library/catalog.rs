@@ -21,6 +21,7 @@ pub async fn tasks() -> ResultJson {
     }
     tasks.push(serde_json::from_str(jobs::musicgen::SPEC).map_err(internal)?);
     tasks.push(serde_json::from_str(jobs::ace::SPEC).map_err(internal)?);
+    tasks.push(jobs::registry::repair_spec());
     Ok(Json(Value::Array(tasks)))
 }
 

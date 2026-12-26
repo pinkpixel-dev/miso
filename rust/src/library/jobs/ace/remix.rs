@@ -138,6 +138,32 @@ impl Source {
     }
 }
 
+pub(in crate::library::jobs) fn source_pcm(
+    db: &Connection,
+    root: &FsPath,
+    job: &Value,
+) -> Result<Vec<f32>, Error> {
+    let project = super::super::text(job, "projectId")?;
+    let link = job["inputs"]
+        .as_array()
+        .and_then(|a| a.iter().find(|v| v["role"] == "source"))
+        .ok_or_else(missing)?;
+    let id = super::super::text(link, "assetId")?;
+    check_source(&one_asset(db, &project, &id)?)?;
+    load_pcm(&storage::file(root, &project, &id, "wav")?, root, &project)
+}
+
+pub(in crate::library::jobs) fn repaint(
+    dir: &FsPath,
+    pcm: Vec<f32>,
+    mut params: Value,
+    progress: &AtomicU8,
+) -> Result<Vec<f32>, Error> {
+    let source = Source::new(pcm, REPAINT, &params)?;
+    params["durationSeconds"] = json!(source.window.len().div_ceil(RATE));
+    render(dir, &params, Some(source), progress)
+}
+
 pub(in crate::library::jobs) fn render_source(
     db: &Connection,
     root: &FsPath,
@@ -146,17 +172,8 @@ pub(in crate::library::jobs) fn render_source(
     params: &Value,
     progress: &AtomicU8,
 ) -> Result<Vec<f32>, Error> {
-    let project = super::super::text(job, "projectId")?;
     let task = super::super::text(job, "taskId")?;
-    let link = job["inputs"]
-        .as_array()
-        .and_then(|a| a.iter().find(|v| v["role"] == "source"))
-        .ok_or_else(missing)?;
-    let id = super::super::text(link, "assetId")?;
-    let asset = one_asset(db, &project, &id)?;
-    check_source(&asset)?;
-    let path = storage::file(root, &project, &id, "wav")?;
-    let source = Source::new(load_pcm(&path, root, &project)?, &task, params)?;
+    let source = Source::new(source_pcm(db, root, job)?, &task, params)?;
     if source.strength == 0. {
         return Ok(source.pcm);
     }

@@ -95,10 +95,7 @@ pub async fn list(State(s): State<AppState>, Path(p): Path<String>) -> ResultJso
             if row["state"] == "running"
                 && (row["modelId"] == jobs::musicgen::ID || row["modelId"] == jobs::ace::ID)
             {
-                if matches!(
-                    row["params"]["lyricCheck"].as_str(),
-                    Some("report" | "compare")
-                ) {
+                if row["taskId"] == jobs::ace::REPAIR || jobs::review::enabled(&row["params"]) {
                     row["lyricPhase"] =
                         json!(queue.lyric_phase.load(std::sync::atomic::Ordering::Relaxed));
                 }
