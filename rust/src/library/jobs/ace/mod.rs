@@ -9,10 +9,20 @@ use std::{
 };
 
 mod attention;
+mod cover;
 mod dit;
+mod lyrics;
+mod ordered;
+mod presence;
+mod remix;
 mod vae;
 mod weights;
+pub(super) use remix::{check_source, render_source, repaint, source_pcm};
 use weights::Weights;
+
+pub(in crate::library) const COVER: &str = "remix.cover";
+pub(in crate::library) const REPAIR: &str = "remix.repair";
+pub(in crate::library) const REPAINT: &str = "remix.repaint";
 
 pub(in crate::library) const ID: &str = "rust-ace-step-turbo";
 pub(super) const TASK: &str = "generate.acestep";
@@ -57,7 +67,7 @@ pub(in crate::library) const PACKAGE: &Package = &Package {
 pub(in crate::library) async fn family(s: &AppState) -> Value {
     let package = PACKAGE.info(s).await;
     json!({"id":ID,"family":"ace_step","displayName":"ACE-Step 1.5 Turbo · Rust",
-        "summary":"Generate 5–300 seconds of stereo music locally with your own lyrics or as an instrumental. The first install downloads 6.33 GB from Hugging Face.",
+        "summary":"Generate songs, cover a WAV or repaint a selected section locally. The first install downloads 6.33 GB from Hugging Face.",
         "tasks":["music"],"languages":["multilingual"],"packages":[package]})
 }
 
@@ -68,8 +78,56 @@ fn field<'a>(p: &'a Value, k: &str, default: &'a str) -> &'a str {
         .unwrap_or(default)
 }
 
-pub(super) fn validate(p: &mut Value) -> Result<(), Error> {
-    if field(p, "prompt", "").is_empty() {
+pub(super) fn chorus(tag: &str) -> bool {
+    if !tag.starts_with('[') || !tag.ends_with(']') {
+        return false;
+    }
+    let label = tag.trim_matches(['[', ']']).to_ascii_lowercase();
+    matches!(label.as_str(), "final chorus" | "last chorus" | "chorus")
+        || label
+            .strip_prefix("chorus ")
+            .is_some_and(|v| v == "final" || v.parse::<usize>().is_ok())
+}
+
+// Expand only explicit repeat cues. A bare [Chorus] might intentionally
+// introduce a variation. Store the expanded words with the take for reuse.
+fn expand_chorus(lyrics: &str) -> Result<String, Error> {
+    let mut output = String::new();
+    let mut chorus = Vec::new();
+    let mut collecting = false;
+    for line in lyrics.lines() {
+        let tag = line.trim();
+        if tag.starts_with('[') && tag.ends_with(']') {
+            collecting = tag.eq_ignore_ascii_case("[chorus]");
+            if collecting {
+                chorus.clear()
+            }
+        }
+        if tag.eq_ignore_ascii_case("[repeat chorus]") {
+            if chorus.is_empty() {
+                return Err(bad("Write a [Chorus] with lyrics before [Repeat Chorus]"));
+            }
+            output.push_str("[Chorus]\n");
+            output.push_str(&chorus.join("\n"));
+        } else {
+            if collecting && !tag.is_empty() && !tag.eq_ignore_ascii_case("[chorus]") {
+                chorus.push(line);
+            }
+            output.push_str(line);
+        }
+        output.push('\n');
+        if output.len() > 48000 {
+            return Err(bad("Shorten the repeated lyrics"));
+        }
+    }
+    if output.trim_end().chars().count() > 12000 {
+        return Err(bad("Shorten the repeated lyrics"));
+    }
+    Ok(output.trim_end().to_owned())
+}
+
+pub(super) fn validate(task: &str, p: &mut Value) -> Result<(), Error> {
+    if !matches!(task, REPAINT | REPAIR) && field(p, "prompt", "").is_empty() {
         return Err(bad("Enter a music description"));
     }
     for (key, max) in [
@@ -85,11 +143,28 @@ pub(super) fn validate(p: &mut Value) -> Result<(), Error> {
             )));
         }
     }
+    let lyrics = field(p, "lyrics", "");
+    if lyrics
+        .lines()
+        .any(|line| line.trim().eq_ignore_ascii_case("[repeat chorus]"))
+    {
+        p["lyrics"] = json!(expand_chorus(lyrics)?);
+    }
     if !field(p, "language", "en")
         .chars()
         .all(|c| c.is_ascii_alphabetic() || c == '-')
     {
         return Err(bad("Enter a vocal language code such as en or fr"));
+    }
+    if task == REPAIR || review::enabled(p) {
+        review::validate(p)?;
+        if p["repairScope"] == "final"
+            && !field(p, "lyrics", "")
+                .lines()
+                .any(|line| chorus(line.trim()))
+        {
+            return Err(bad("Mark the last chorus with [Chorus] or [Final Chorus]"));
+        }
     }
     if p["seed"].is_null() {
         p["seed"] = json!(rand::random::<u32>())
@@ -102,9 +177,23 @@ pub(super) fn validate(p: &mut Value) -> Result<(), Error> {
     Ok(())
 }
 
-fn inputs(p: &Value) -> (String, String) {
+fn inputs(p: &Value, instruction: &str) -> (String, String) {
     let prompt = field(p, "prompt", "");
     let lyrics = field(p, "lyrics", "[Instrumental]");
+    let mut prompt = prompt.to_string();
+    if !lyrics.eq_ignore_ascii_case("[instrumental]") {
+        let style = match field(p, "vocalStyle", "original") {
+            "clear" => "clear close-miked lead vocal, precise diction, natural phrasing, sparse backing, dry studio vocals",
+            "warm" => "warm intimate lead vocal, natural breath and dynamics, smooth legato, soft backing, gentle room ambience",
+            _ => "",
+        };
+        if !style.is_empty() {
+            if !prompt.is_empty() {
+                prompt.push_str(", ");
+            }
+            prompt.push_str(style);
+        }
+    }
     let language = if lyrics == "[Instrumental]" {
         "unknown"
     } else {
@@ -118,7 +207,7 @@ fn inputs(p: &Value) -> (String, String) {
     let meter = field(p, "timesignature", "N/A");
     let duration = &p["durationSeconds"];
     let caption = format!(
-        "# Instruction\nFill the audio semantic mask based on the given conditions:\n\n\
+        "# Instruction\n{instruction}\n\n\
          # Caption\n{prompt}\n\n# Metas\n- bpm: {bpm}\n- timesignature: {meter}\n\
          - keyscale: {key}\n- duration: {duration} seconds\n<|endoftext|>\n"
     );
@@ -146,11 +235,59 @@ fn silence(bytes: Vec<u8>, dev: &Device) -> candle_core::Result<Tensor> {
         .contiguous()
 }
 
-pub(super) fn render(dir: &FsPath, p: &Value, progress: &AtomicU8) -> Result<Vec<f32>, Error> {
+fn cache_bytes(dev: &Device) -> candle_core::Result<usize> {
+    let mib = match std::env::var("MISO_ACE_CACHE_MIB") {
+        Ok(v) => v
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n <= 8192)
+            .ok_or_else(|| {
+                candle_core::Error::Msg("MISO_ACE_CACHE_MIB must be between 0 and 8192".into())
+            })?,
+        Err(_) if dev.is_cuda() => 1024,
+        Err(_) => 192,
+    };
+    Ok(mib * 1024 * 1024)
+}
+
+// Device-to-host staging also works on PCIe systems without peer access.
+// Only activations cross shards. Each card owns its cached weights.
+fn transfer(t: &Tensor, dst: &Device) -> candle_core::Result<Tensor> {
+    if t.device().same_device(dst) {
+        return Ok(t.clone());
+    }
+    t.to_device(&Device::Cpu)?.to_device(dst)
+}
+
+pub(super) fn render(
+    dir: &FsPath,
+    p: &Value,
+    source: Option<remix::Source>,
+    progress: &AtomicU8,
+) -> Result<Vec<f32>, Error> {
+    let devices = local::ace_devices()
+        .map_err(|e| failed(&format!("Local ACE-Step device initialization failed: {e}")))?;
+    render_on(dir, p, source, progress, &devices)
+}
+
+fn render_on(
+    dir: &FsPath,
+    p: &Value,
+    source: Option<remix::Source>,
+    progress: &AtomicU8,
+    devices: &[Device],
+) -> Result<Vec<f32>, Error> {
     let files = PACKAGE.files;
     let tokenizer = tokenizers::Tokenizer::from_bytes(files[0].read(&dir.join(files[0].name))?)
         .map_err(|_| failed("Cannot load the ACE-Step tokenizer"))?;
-    let (caption, words) = inputs(p);
+    let instruction = match &source {
+        None => "Fill the audio semantic mask based on the given conditions:",
+        Some(_) if !p["regionStart"].is_null() => {
+            "Repaint the mask area based on the given conditions:"
+        }
+        Some(_) => "Generate audio semantic tokens based on the given conditions:",
+    };
+    let (caption, words) = inputs(p, instruction);
     let tokenize = |s: String, label: &str, max: usize| {
         let ids = tokenizer
             .encode(s, false)
@@ -163,45 +300,125 @@ pub(super) fn render(dir: &FsPath, p: &Value, progress: &AtomicU8) -> Result<Vec
         Ok(ids)
     };
     let caption = tokenize(caption, "caption", 256)?;
+    let sung = field(p, "lyrics", "");
+    let lyrics_start = if sung.is_empty() || sung.eq_ignore_ascii_case("[instrumental]") {
+        None
+    } else {
+        let prefix = words.split_once("# Lyric\n").ok_or_else(missing)?.0;
+        Some(tokenize(format!("{prefix}# Lyric\n"), "language", 64)?.len())
+    };
+    let offset = words.len() - "<|endoftext|>".len() - sung.len();
     let words = tokenize(words, "lyrics", 2048)?;
+    let lyric_range = lyrics_start.map_or(0..0, |start| start..words.len().saturating_sub(1));
+    let focus = p["lyricFocus"].as_f64().unwrap_or(1.);
     let raw = files[1].read(&dir.join(files[1].name))?;
-    let frames = p["durationSeconds"].as_u64().ok_or_else(missing)? as usize * 25;
+    let frames = match &source {
+        Some(s) => s.frames(),
+        None => p["durationSeconds"].as_u64().ok_or_else(missing)? as usize * 25,
+    };
+    let span = source.as_ref().map_or(0..frames, remix::Source::vocal_span);
+    let timing = if field(p, "lyricGuide", "lines") == "ordered" {
+        ordered::plan(sung, offset, words.get_offsets(), span, 1.)
+    } else {
+        lyrics::Timing::new(
+            sung,
+            offset,
+            words.get_offsets(),
+            span,
+            p["lyricTiming"].as_f64().unwrap_or(0.) as f32,
+        )
+    };
     let seed = p["seed"].as_u64().ok_or_else(missing)?;
     let infer = || -> candle_core::Result<Vec<f32>> {
-        let dev = local::device()?;
+        let dev = devices[0].clone();
+        let budget = cache_bytes(&dev)?;
         let silence = silence(raw, &dev)?;
         let qwen = Weights::open(dir, &files[2], &dev)?;
-        let w = Weights::open(dir, &files[3], &dev)?;
+        let mut w = Weights::open(dir, &files[3], &dev)?;
+        w.configure_precision()?;
         let decoder = Weights::open(dir, &files[4], &dev)?;
         progress.store(3, Ordering::Relaxed);
         let cond = dit::condition(&qwen, &w, caption.get_ids(), words.get_ids(), &silence)?;
-        progress.store(10, Ordering::Relaxed);
-        let x = dit::sample(&w, &cond, &silence.narrow(0, 0, frames)?, seed, progress)?;
-        vae::decode(&decoder, &x, progress)
+        let context = match &source {
+            Some(s) => s.context(&w, &decoder, &silence, seed, progress)?,
+            None => dit::Context::full(silence.narrow(0, 0, frames)?)?,
+        };
+        progress.store(18, Ordering::Relaxed);
+        let cond = attention::Condition::new(
+            cond,
+            lyric_range,
+            focus,
+            timing.as_ref(),
+            frames.div_ceil(2),
+        )?;
+        let shards = dit::shards(&w, &cond, devices, frames, budget)?;
+        let x = dit::sample(&w, shards, context, seed, progress)?;
+        drop(w);
+        drop(cond);
+        vae::decode_on(&decoder, &x, progress, devices)
     };
-    let audio = infer().map_err(|e| {
+    let mut audio = infer().map_err(|e| {
         tracing::error!("ACE-Step: {e}");
         failed(&format!("Local ACE-Step generation failed: {e}"))
     })?;
+    if !sung.is_empty() && !sung.eq_ignore_ascii_case("[instrumental]") {
+        presence::apply(&mut audio, p["vocalPresence"].as_f64().unwrap_or(0.));
+        presence::de_ess(&mut audio, p["deEss"].as_f64().unwrap_or(0.));
+    }
     if audio.len() != frames * 1920 * 2 || audio.iter().any(|x| !x.is_finite()) {
         return Err(failed("Invalid ACE-Step waveform"));
     }
-    Ok(audio)
+    Ok(match source {
+        Some(s) => s.finish(audio),
+        None => audio,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn repeat_cues_reuse_only_the_last_supplied_chorus() {
+        assert!(expand_chorus("[Verse]\nLine one\n[Repeat Chorus]").is_err());
+        let song="[Chorus]\nFirst line\n[Verse]\nAnother line\n[Chorus]\nSecond line\nThird line\n[repeat chorus]";
+        let task = registry::task(TASK, ID).unwrap();
+        let p = task
+            .validate(&json!({"prompt":"folk","lyrics":song}))
+            .unwrap();
+        assert_eq!(p["lyrics"],"[Chorus]\nFirst line\n[Verse]\nAnother line\n[Chorus]\nSecond line\nThird line\n[Chorus]\nSecond line\nThird line");
+        assert_eq!(task.validate(&p).unwrap(), p);
+    }
+    #[test]
+    fn vocal_direction_preserves_words_and_skips_instrumentals() {
+        let original = json!({"prompt":"jazz","lyrics":"[Verse]\nAf en toe"});
+        let (caption, words) = inputs(&original, "task");
+        for (style, description) in [("clear", "precise diction"), ("warm", "smooth legato")] {
+            let mut p = original.clone();
+            p["vocalStyle"] = json!(style);
+            let (directed, sung) = inputs(&p, "task");
+            assert!(directed.contains(description));
+            assert!(directed.contains("jazz"));
+            assert!(!caption.contains(description));
+            assert_eq!(words, sung);
+            p["lyrics"] = json!("");
+            assert_eq!(
+                inputs(&p, "task"),
+                inputs(&json!({"prompt":"jazz"}), "task")
+            );
+        }
+    }
+    #[test]
     fn captions_and_lyrics_are_separate() {
         let task = registry::task(TASK, ID).unwrap();
         let p = task.validate(&json!({"prompt":"soft folk"})).unwrap();
         assert!(p["seed"].is_u64());
-        let (caption, words) = inputs(&p);
+        assert_eq!(p["lyricFocus"], 1);
+        let (caption, words) = inputs(&p, "instruction");
         assert!(caption.contains("- duration: 180 seconds"));
         assert!(words.contains("[Instrumental]"));
         let (caption, words) = inputs(
             &json!({"prompt":"soul","language":"fr","lyrics":"[Verse]\nLe ciel se déplie","durationSeconds":90,"bpm":105}),
+            "instruction",
         );
         assert!(caption.contains("- bpm: 105"));
         assert!(!caption.contains("Le ciel"));
@@ -224,7 +441,13 @@ mod tests {
                 "language":"en","bpm":110,"durationSeconds":seconds,"seed":234
             }))
             .unwrap();
-        let pcm = render(FsPath::new(&dir), &params, &AtomicU8::new(0)).unwrap();
+        let start = std::time::Instant::now();
+        let pcm = render(FsPath::new(&dir), &params, None, &AtomicU8::new(0)).unwrap();
+        let elapsed = start.elapsed().as_secs_f64();
+        eprintln!(
+            "ACE-Step rendered {seconds} s in {elapsed:.2} s ({:.2}x real time)",
+            seconds.parse::<f64>().unwrap() / elapsed
+        );
         assert_eq!(pcm.len(), seconds.parse::<usize>().unwrap() * 96000);
         assert!(pcm.iter().any(|x| x.abs() > 0.001));
         assert!(pcm
@@ -233,6 +456,33 @@ mod tests {
             .iter()
             .any(|x| (x[0] - x[1]).abs() > 0.00001));
     }
+    #[test]
+    #[ignore = "requires the pinned ACE-Step package in MISO_ACE_DIR"]
+    fn ace_checkpoint_sharded_replay() {
+        let dir = std::env::var_os("MISO_ACE_DIR").unwrap();
+        let params = registry::task(TASK, ID)
+            .unwrap()
+            .validate(&json!({
+                "prompt":"soft acoustic guitar with a solo singer",
+                "lyrics":"[Verse]\nMorning finds my window open\nSunlight paints the air",
+                "language":"en","bpm":110,"durationSeconds":5,"seed":234,
+                "lyricTiming":1,"vocalStyle":"clear"
+            }))
+            .unwrap();
+        // Exercise layer ownership, both K/V caches and concurrent decoder
+        // workers on CPU even when NVIDIA devices are not attached.
+        let run = |devices: &[Device]| {
+            let progress = AtomicU8::new(0);
+            let pcm = render_on(FsPath::new(&dir), &params, None, &progress, devices).unwrap();
+            assert_eq!(progress.load(Ordering::Relaxed), 99);
+            assert_eq!(pcm.len(), 5 * 96000);
+            pcm
+        };
+        let single = run(&[Device::Cpu]);
+        let dual = run(&[Device::Cpu, Device::Cpu]);
+        assert!(single == dual, "CPU shard scheduling changed the waveform");
+    }
+
     // Independent NumPy calculation with a single channel-first forward
     // pass over all 65 frames. Check both channels across the chunk seam.
     #[test]

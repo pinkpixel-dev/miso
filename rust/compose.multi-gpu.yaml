@@ -1,0 +1,18 @@
+# Use with compose.yaml in place of compose.cuda.yaml. Exposes all GPUs.
+services:
+  studio:
+    build:
+      dockerfile: rust/Dockerfile.cuda
+      args:
+        CUDA_COMPUTE_CAP: "${CUDA_COMPUTE_CAP:?Set CUDA_COMPUTE_CAP to your GPU compute capability without the decimal point}"
+    environment:
+      MISO_DEVICE: "${MISO_DEVICE:-cuda:0,1}"
+      MISO_ACE_PRECISION: "${MISO_ACE_PRECISION:-f32}"
+      MISO_ACE_CACHE_MIB: "${MISO_ACE_CACHE_MIB:-1024}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

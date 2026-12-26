@@ -261,6 +261,7 @@ export interface CleanPartialsResult {
 
 export interface Catalog {
   localDevice?: string;
+  acePrecision?: string;
   cudaCompiled?: boolean;
   families: CatalogFamily[];
   live: 'ready' | 'scanning' | 'unavailable';
@@ -431,10 +432,51 @@ export interface StudioState {
  */
 export type VocalMode = 'female' | 'male' | 'duet' | 'instrumental';
 
+export interface LyricReview {
+  selected: number;
+  retryFailed: boolean;
+  source?: boolean;
+  finalOnly?: boolean;
+  repeatsOnly?: boolean;
+  before?: { edits: number; missing: number; repeated: number };
+  repairs?: {
+    firstLine: number;
+    lastLine: number;
+    start: number;
+    end: number;
+    finalChorus: boolean;
+    chorusFrom?: number;
+    backingOnly?: boolean;
+    before: number;
+    after?: number;
+    status: 'accepted' | 'rejected' | 'failed';
+  }[];
+  transcript: string;
+  takes: {
+    guide: 'ordered' | 'lines';
+    timing: number;
+    penalty: number;
+    score: {
+      words: number;
+      edits: number;
+      missing: number;
+      extra: number;
+      repeated: number;
+      substitutions: number;
+      missingLines: number[];
+      missingWords?: string[];
+      repeatedPhrases: string[];
+    };
+  }[];
+}
+
 /** One queued or finished piece of work. */
 export interface Job {
   /** Local MusicGen token generation progress. Audio rendering follows. */
   decodedPercent?: number;
+  /** Render, transcribe, alternate, compare, repaint, verify. */
+  lyricPhase?: 0 | 1 | 2 | 3 | 4 | 5;
+  lyricReview?: LyricReview;
   id: string;
   projectId: string;
   /** Registry task id, for example generate.text2music. */
@@ -595,4 +637,6 @@ export interface StudioTask {
    */
   optionalInputRoles?: string[];
   fields: TaskField[];
+  /** Per-package controls for engines that share a task. */
+  modelFields?: Record<string, TaskField[]>;
 }

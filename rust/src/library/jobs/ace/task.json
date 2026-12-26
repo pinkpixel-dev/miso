@@ -104,6 +104,120 @@
       "step": 1,
       "help": "Leave blank for a random seed saved with the take.",
       "advanced": true
+    },
+    {
+      "name": "lyricFocus",
+      "label": "Lyric focus",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 1,
+      "max": 2,
+      "step": 0.05,
+      "default": 1,
+      "help": "Start at 1 to keep the original balance. Try 1.15 to emphasize the supplied lyrics. Higher values can change the arrangement."
+    },
+    {
+      "name": "lyricTiming",
+      "label": "Line timing",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 0,
+      "max": 2,
+      "step": 0.1,
+      "default": 0,
+      "help": "Try 1 to guide the singer through the lines in order. Use 0 for free phrasing. Write one sung line per line."
+    },
+    {
+      "name": "lyricGuide",
+      "label": "Lyric timing mode",
+      "kind": "choice",
+      "required": false,
+      "values": [
+        {
+          "value": "lines",
+          "label": "Free or line timing"
+        },
+        {
+          "value": "ordered",
+          "label": "Follow words in order"
+        }
+      ],
+      "default": "lines",
+      "help": "Follow each written word to reduce skipped words and accidental repeats. Replaces the advanced Line timing setting."
+    },
+    {
+      "name": "vocalStyle",
+      "label": "Lead vocal",
+      "kind": "choice",
+      "required": false,
+      "values": [
+        {
+          "value": "original",
+          "label": "Follow prompt"
+        },
+        {
+          "value": "clear",
+          "label": "Clear studio lead"
+        },
+        {
+          "value": "warm",
+          "label": "Warm and intimate"
+        }
+      ],
+      "default": "original",
+      "help": "Adds vocal direction to your prompt when lyrics are present."
+    },
+    {
+      "name": "vocalPresence",
+      "label": "Vocal presence (dB)",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 0,
+      "max": 3,
+      "step": 0.5,
+      "default": 0,
+      "help": "Gently lift the 2.6 kHz range in the center of the mix. Also affects centered instruments. Try 1 dB for a buried vocal."
+    },
+    {
+      "name": "lyricCheck",
+      "label": "English lyric check",
+      "kind": "choice",
+      "required": false,
+      "default": "off",
+      "values": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "report",
+          "label": "Check once"
+        },
+        {
+          "value": "compare",
+          "label": "Compare takes"
+        },
+        {
+          "value": "repair",
+          "label": "Auto-repaint errors"
+        }
+      ],
+      "help": "Requires local Whisper base.en. Compare takes can double generation time. Auto-repaint tries up to three sections, starting with the final chorus, and keeps only repairs that score better. An earlier matching chorus may be reused."
+    },
+    {
+      "name": "deEss",
+      "label": "De-essing (dB)",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 0,
+      "max": 6,
+      "step": 0.5,
+      "default": 0,
+      "help": "Reduce harsh S sounds in the center of the mix. Try 2 dB. Strong settings can also soften centered cymbals."
     }
   ]
 }

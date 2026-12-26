@@ -65,6 +65,7 @@ pub(super) fn job(db: &Connection, p: &str, id: &str) -> Result<Value, Error> {
 fn select(db: &Connection, p: &str, id: Option<&str>) -> Result<Vec<Value>, Error> {
     one(db, p)?;
     let mut stmt=db.prepare("SELECT j.*,
+        (SELECT report FROM rust_lyric_reviews WHERE job_id=j.id) AS lyric_review,
         (SELECT json_group_array(id ORDER BY created_at,rowid) FROM assets WHERE job_id=j.id AND project_id=j.project_id) AS outputs,
         (SELECT json_group_array(json_object('assetId',l.asset_id,'role',l.role) ORDER BY l.role)
           FROM asset_lineage l JOIN assets a ON a.id=l.asset_id WHERE l.job_id=j.id AND a.project_id=j.project_id) AS inputs
@@ -79,6 +80,7 @@ fn select(db: &Connection, p: &str, id: Option<&str>) -> Result<Vec<Value>, Erro
         for (column,key) in [("title","title"),("original_prompt","originalPrompt"),("error","error"),("started_at","startedAt"),("finished_at","finishedAt"),("dismissed_at","dismissedAt")]{
             if let Some(value)=r.get::<_,Option<String>>(column)?{v[key]=json!(value)}
         }
+        if let Some(report)=r.get::<_,Option<String>>("lyric_review")?{v["lyricReview"]=serde_json::from_str(&report).unwrap_or(Value::Null);}
         if let Some(state)=r.get::<_,Option<String>>("studio")?.as_deref().and_then(studio){v["studio"]=state}
         Ok(v)
     }).map_err(internal)?.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)?;
@@ -93,6 +95,10 @@ pub async fn list(State(s): State<AppState>, Path(p): Path<String>) -> ResultJso
             if row["state"] == "running"
                 && (row["modelId"] == jobs::musicgen::ID || row["modelId"] == jobs::ace::ID)
             {
+                if row["taskId"] == jobs::ace::REPAIR || jobs::review::enabled(&row["params"]) {
+                    row["lyricPhase"] =
+                        json!(queue.lyric_phase.load(std::sync::atomic::Ordering::Relaxed));
+                }
                 row["decodedPercent"] = json!(queue
                     .decoded_percent
                     .load(std::sync::atomic::Ordering::Relaxed));

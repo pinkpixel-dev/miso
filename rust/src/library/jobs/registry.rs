@@ -23,7 +23,96 @@ pub(super) static PACKAGES: LazyLock<Value> = LazyLock::new(|| {
         .expect("embedded package definitions")
 });
 
+// Reuse the studio's remix tools while keeping remote controls unchanged.
+pub(in crate::library) fn remix_fields(base: &Value) -> Vec<Value> {
+    let mut fields: Vec<Value> = base["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["name"] != "steps" && v["name"] != "seed")
+        .cloned()
+        .collect();
+    let spec: Value = serde_json::from_str(ace::SPEC).expect("ACE-Step definition");
+    fields.extend(
+        spec["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| {
+                matches!(
+                    v["name"].as_str(),
+                    Some(
+                        "language"
+                            | "lyricFocus"
+                            | "seed"
+                            | "lyricGuide"
+                            | "lyricTiming"
+                            | "vocalStyle"
+                            | "deEss"
+                            | "vocalPresence"
+                    )
+                )
+            })
+            .cloned(),
+    );
+    fields
+}
+pub(in crate::library) fn repair_spec() -> Value {
+    let mut spec: Value = serde_json::from_str(ace::SPEC).expect("ACE-Step definition");
+    spec["id"] = json!(ace::REPAIR);
+    spec["label"] = json!("Repair English lyrics");
+    spec["shortLabel"] = json!("Lyric repairs");
+    spec["summary"]=json!("Check the full song and repaint up to three suspect sections, starting with the final chorus. Saves a separate take.");
+    spec["inputRoles"] = json!(["source"]);
+    spec["vocals"] = json!("required");
+    spec.as_object_mut().unwrap().remove("guidedPrompt");
+    let fields = spec["fields"].as_array_mut().unwrap();
+    fields.retain(|v| {
+        !matches!(
+            v["name"].as_str(),
+            Some("lyricCheck" | "durationSeconds" | "lyricTiming" | "lyricGuide" | "language")
+        )
+    });
+    fields.insert(2,json!({
+        "name":"repairScope","label":"Repair scope","kind":"choice","required":false,"default":"whole",
+        "values":[{"value":"whole","label":"Whole song"},{"value":"final","label":"Final chorus only"},{"value":"repeats","label":"Extra repeats only"}],
+        "help":"Use [Chorus] or [Final Chorus] for the last chorus. An identical earlier chorus with a clean transcript may be reused with crossfades."
+    }));
+    for f in fields {
+        if f["name"] == "prompt" {
+            f["required"] = json!(false);
+        }
+        if f["name"] == "lyrics" {
+            f["required"] = json!(true);
+            f["help"]=json!("Enter the complete English lyrics, including each chorus. Use [Repeat Chorus] for identical repeats.");
+        }
+    }
+    spec
+}
 pub(super) fn task(id: &str, model: &str) -> Result<&'static Task, Error> {
+    if model == ace::ID && matches!(id, ace::COVER | ace::REPAINT) {
+        static REMIX: LazyLock<Vec<Task>> = LazyLock::new(|| {
+            let tasks: Vec<Value> =
+                serde_json::from_str(include_str!("../../../registry/tasks.json"))
+                    .expect("embedded tasks");
+            tasks
+                .into_iter()
+                .filter(|t| t["id"] == ace::COVER || t["id"] == ace::REPAINT)
+                .map(|mut t| {
+                    t["fields"] = json!(remix_fields(&t));
+                    t["packageIds"] = json!([ace::ID]);
+                    serde_json::from_value(t).expect("ACE-Step remix definition")
+                })
+                .collect()
+        });
+        return REMIX.iter().find(|t| t.id == id).ok_or_else(missing);
+    }
+    if id == ace::REPAIR && model == ace::ID {
+        static REPAIR: LazyLock<Task> = LazyLock::new(|| {
+            serde_json::from_value(repair_spec()).expect("ACE-Step repair definition")
+        });
+        return Ok(&REPAIR);
+    }
     if id == ace::TASK && model == ace::ID {
         static LOCAL: LazyLock<Task> =
             LazyLock::new(|| serde_json::from_str(ace::SPEC).expect("ACE-Step definition"));
@@ -102,8 +191,13 @@ impl Task {
         if out["cot"] == "off" && out["abc"].as_str().is_some_and(|s| !s.trim().is_empty()) {
             return Err(bad("Enable score planning or clear the score"));
         }
-        if self.id == ace::TASK {
-            ace::validate(&mut out)?;
+        if self.package_ids.iter().any(|pkg| pkg == ace::ID) {
+            if !raw["steps"].is_null() && raw["steps"] != 8 && raw["steps"] != "8" {
+                return Err(bad(
+                    "Local ACE-Step uses the fixed eight-step Turbo schedule",
+                ));
+            }
+            ace::validate(&self.id, &mut out)?;
         }
         if self.id == musicgen::TASK {
             musicgen::validate(&mut out)?;

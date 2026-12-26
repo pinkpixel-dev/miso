@@ -9,9 +9,10 @@ pub mod installs;
 mod local;
 pub(super) mod musicgen;
 mod native;
-mod registry;
+pub(super) mod registry;
 pub(super) const LOCAL_MIDI: &str = "rust-yin";
 mod results;
+pub(super) mod review;
 pub(super) mod roformer;
 mod stage;
 mod worker;
@@ -21,6 +22,7 @@ pub(crate) struct Queue {
     wake: Notify,
     // One inference job at a time. Polling this avoids a database write
     // for every audio token of a long generation.
+    pub(super) lyric_phase: std::sync::atomic::AtomicU8,
     pub(super) decoded_percent: std::sync::atomic::AtomicU8,
     // Serialize GPU work with unload and package deletion, including while the
     // job is still staging. Model downloads have a separate lock.
@@ -76,7 +78,10 @@ pub(crate) fn initialize(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS rust_job_targets(
         job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
-        backend_url TEXT NOT NULL) STRICT;",
+        backend_url TEXT NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS rust_lyric_reviews(
+        job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+        report TEXT NOT NULL) STRICT;",
     )
 }
 
@@ -124,6 +129,15 @@ pub async fn submit(
     Json(body): Json<Value>,
 ) -> Result<(StatusCode, Json<Value>), Error> {
     let queue = s.queue.clone();
+    if body["modelId"] == ace::ID
+        && (body["taskId"] == ace::REPAIR
+            || (body["taskId"] == ace::TASK && review::enabled(&body["params"])))
+        && review::PACKAGE.info(&s).await["installed"] != true
+    {
+        return Err(bad(
+            "Install Whisper base.en in Models or turn off English lyric check",
+        ));
+    }
     let default = s.backend_url.clone();
     let result = run(s, move |db| {
         let job = enqueue(db, &p, &default, body)?;
@@ -159,6 +173,10 @@ fn enqueue(db: &mut Connection, p: &str, default: &str, body: Value) -> Result<V
         && one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?["format"] != "wav"
     {
         return Err(bad("Local transcription requires a WAV"));
+    }
+    if model == ace::ID && task.id != ace::TASK {
+        let info = one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?;
+        ace::check_source(&info)?;
     }
     if model == roformer::ID {
         let info = one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?;
