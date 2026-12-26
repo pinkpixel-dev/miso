@@ -97,6 +97,8 @@ export function RemixForm({
 
   const chosen = packages.find((pkg) => pkg.id === modelId) ?? packages[0];
 
+  const local = chosen?.id === 'rust-mel-roformer';
+  const unsupported = local && (asset.format !== 'wav' || (asset.channels ?? 1) > 2);
   const plainFields = task.fields.filter(
     (field) => !field.advanced && !REGION_FIELDS.has(field.name),
   );
@@ -116,7 +118,7 @@ export function RemixForm({
   };
 
   async function submit() {
-    if (!chosen) return;
+    if (!chosen || unsupported) return;
     setSubmitting(true);
 
     const params: Record<string, string | number> = {};
@@ -177,6 +179,13 @@ export function RemixForm({
         </select>
       </label>
 
+      {local && (
+        <p className="text-sm text-ink-muted">
+          {unsupported
+            ? 'Choose a mono or stereo WAV to separate stems locally.'
+            : 'Rust will split this WAV locally into vocals and instrumental at 44.1 kHz.'}
+        </p>
+      )}
       <p className="-mt-3 text-xs text-ink-faint">
         {describeEstimate(chosen ? estimateSeconds(jobs, task.id, chosen.id) : undefined)}
       </p>
@@ -256,7 +265,7 @@ export function RemixForm({
         variant="primary"
         onClick={() => void submit()}
         busy={submitting}
-        disabled={missing || !chosen}
+        disabled={missing || !chosen || unsupported}
         className="min-h-11 w-full"
       >
         {submitting ? 'Queueing' : task.label}

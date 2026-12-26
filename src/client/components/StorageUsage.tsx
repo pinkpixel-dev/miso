@@ -56,6 +56,14 @@ export function StorageUsage() {
         </>
       )}
 
+      {usage?.localModelBytes ? (
+        <p className="mt-3 border-t border-line pt-3 text-sm text-ink">
+          {formatBytes(usage.localModelBytes)} of local Rust model weights.{' '}
+          <Link to="/models" className="text-ink-muted underline underline-offset-4 hover:text-ink">
+            Manage local models
+          </Link>
+        </p>
+      ) : null}
       {usage ? <Models models={usage.models} /> : null}
     </Panel>
   );
@@ -84,7 +92,7 @@ function Models({ models }: { models: ModelStorage }) {
         <p className="text-sm text-ink-muted">Still measuring the model weights.</p>
       ) : (
         <p className="text-sm text-ink-muted">
-          Miso could not reach the backend, so the model weights are not counted here.
+          Miso could not reach audio.cpp to measure remote model weights.
         </p>
       )}
     </div>

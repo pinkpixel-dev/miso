@@ -28,7 +28,9 @@ pub(super) fn task(id: &str, model: &str) -> Result<&'static Task, Error> {
         .iter()
         .find(|t| t.id == id)
         .ok_or_else(|| bad("Unknown task"))?;
-    if model == LOCAL_MIDI && id == "analyze.midi" {
+    if (model == LOCAL_MIDI && id == "analyze.midi")
+        || (model == roformer::ID && id == "stems.separate")
+    {
         return Ok(t);
     }
     if !t.package_ids.iter().any(|s| s == model) || PACKAGES.get(model).is_none() {

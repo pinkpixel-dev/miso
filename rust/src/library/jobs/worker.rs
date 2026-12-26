@@ -57,6 +57,15 @@ async fn execute(s: &AppState, job: &Value) -> Result<(), Error> {
     let model = text(job, "modelId")?;
     let task = registry::task(&text(job, "taskId")?, &model)?;
     let params = task.validate(&job["params"])?;
+    if model == roformer::ID {
+        let job = job.clone();
+        let root = storage::root(s);
+        let weights = roformer::install::path(s);
+        return run(s.clone(), move |db| {
+            roformer::separate(db, &root, &weights, &job)
+        })
+        .await;
+    }
     if model == LOCAL_MIDI {
         let job = job.clone();
         let root = storage::root(s);

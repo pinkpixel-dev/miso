@@ -9,6 +9,7 @@ mod native;
 mod registry;
 pub(super) const LOCAL_MIDI: &str = "rust-yin";
 mod results;
+pub(super) mod roformer;
 mod stage;
 mod worker;
 
@@ -19,6 +20,7 @@ pub(crate) struct Queue {
     // job is still staging. Model downloads have a separate lock.
     gpu: Mutex<()>,
     installs: Mutex<()>,
+    local_download: Mutex<roformer::install::Download>,
 }
 
 fn bad(message: &str) -> Error {
@@ -151,6 +153,12 @@ fn enqueue(db: &mut Connection, p: &str, default: &str, body: Value) -> Result<V
         && one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?["format"] != "wav"
     {
         return Err(bad("Local transcription requires a WAV"));
+    }
+    if model == roformer::ID {
+        let info = one_asset(&tx, p, &links.first().ok_or_else(missing)?.0)?;
+        if info["format"] != "wav" || info["channels"].as_u64().is_some_and(|c| c > 2) {
+            return Err(bad("Local separation requires a mono or stereo WAV"));
+        }
     }
     let id = Uuid::new_v4().to_string();
     tx.execute(

@@ -106,6 +106,10 @@ async fn check_folder(s: &AppState, base: &str, id: &str) -> Result<(), Error> {
 }
 
 pub async fn install(State(s): State<AppState>, Path(id): Path<String>) -> ResultJson {
+    if id == roformer::ID {
+        roformer::install::install(&s).await?;
+        return catalog::catalog(State(s)).await;
+    }
     let guard = s.queue.installs.lock().await;
     let backend = Backend::current(&s).await?;
     check_folder(&s, &backend.base, &id).await?;
@@ -123,6 +127,10 @@ pub async fn install(State(s): State<AppState>, Path(id): Path<String>) -> Resul
     catalog::catalog(State(s)).await
 }
 pub async fn stop(State(s): State<AppState>, Path(id): Path<String>) -> ResultJson {
+    if id == roformer::ID {
+        roformer::install::stop(&s).await?;
+        return catalog::catalog(State(s)).await;
+    }
     directory(&id)?;
     let guard = s.queue.installs.lock().await;
     let backend = Backend::current(&s).await?;
@@ -137,6 +145,10 @@ pub async fn stop(State(s): State<AppState>, Path(id): Path<String>) -> ResultJs
     catalog::catalog(State(s)).await
 }
 pub async fn remove(State(s): State<AppState>, Path(id): Path<String>) -> ResultJson {
+    if id == roformer::ID {
+        roformer::install::remove(&s).await?;
+        return catalog::catalog(State(s)).await;
+    }
     let guard = s.queue.installs.lock().await;
     let backend = Backend::current(&s).await?;
     check_folder(&s, &backend.base, &id).await?;

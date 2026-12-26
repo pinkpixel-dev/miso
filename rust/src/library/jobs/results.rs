@@ -68,7 +68,15 @@ fn audio(
     name: String,
     rate: Option<u32>,
 ) -> Result<NewAudio, Error> {
-    let mut temp = write(root, p, raw)?;
+    prepare_audio(root, p, write(root, p, raw)?, name, rate)
+}
+pub(super) fn prepare_audio(
+    root: &FsPath,
+    p: &str,
+    mut temp: NamedTempFile,
+    name: String,
+    rate: Option<u32>,
+) -> Result<NewAudio, Error> {
     let mut facts = decode::probe(temp.path())?;
     if facts.format == "wav" && rate.is_some_and(|r| r != facts.rate) {
         let converted = storage::stage(root, p)?;
@@ -253,7 +261,7 @@ pub(super) struct Transcription {
     pub midi: Vec<(NamedTempFile, u64, String)>,
 }
 
-fn finish<'a>(
+pub(super) fn finish<'a>(
     db: &'a mut Connection,
     id: &str,
     p: &str,

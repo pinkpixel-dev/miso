@@ -26,8 +26,8 @@ export function BackendBanner({
         <div className="min-w-0">
           <p className="text-sm font-medium text-ink">Not connected to audio.cpp</p>
           <p className="mt-0.5 text-sm text-ink-muted">
-            {status.error ?? 'The server did not respond.'} Your library still works, but you cannot
-            generate anything.
+            {status.error ?? 'The server did not respond.'} Your library and local tools still work.
+            Remote generation is unavailable.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">

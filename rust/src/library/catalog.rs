@@ -5,12 +5,15 @@ pub async fn tasks() -> ResultJson {
     let mut tasks: Vec<Value> =
         serde_json::from_str(include_str!("../../registry/tasks.json")).map_err(internal)?;
     for task in &mut tasks {
-        if task["id"] == "analyze.midi" {
-            task["packageIds"]
-                .as_array_mut()
-                .ok_or_else(missing)?
-                .push(json!(jobs::LOCAL_MIDI));
-        }
+        let id = match task["id"].as_str() {
+            Some("stems.separate") => jobs::roformer::ID,
+            Some("analyze.midi") => jobs::LOCAL_MIDI,
+            _ => continue,
+        };
+        task["packageIds"]
+            .as_array_mut()
+            .ok_or_else(missing)?
+            .push(json!(id));
     }
     Ok(Json(Value::Array(tasks)))
 }
@@ -60,6 +63,7 @@ async fn status(s: &AppState) -> Result<(String, Status), Error> {
 }
 pub async fn catalog(State(s): State<AppState>) -> ResultJson {
     let (url, live) = status(&s).await?;
+    let local = jobs::roformer::install::family(&s).await;
     run(s,move|db|{
         let mut result:Value=serde_json::from_str(include_str!("../../registry/catalog.json")).map_err(internal)?;
         result["backendUrl"]=json!(url);
@@ -91,6 +95,7 @@ pub async fn catalog(State(s): State<AppState>) -> ResultJson {
                 if let Some(install)=installs.remove(&id){pkg["install"]=install}
             }
         }
+        result["families"].as_array_mut().ok_or_else(missing)?.insert(0,local);
         Ok(Json(result))
     }).await
 }
@@ -109,6 +114,11 @@ pub async fn usage(State(s): State<AppState>) -> ResultJson {
         Status::Scanning => json!({"kind":"scanning"}),
         Status::Unavailable(..) => json!({"kind":"unavailable"}),
     };
+    let local_bytes = jobs::roformer::install::path(&s)
+        .metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map_or(0, |m| m.len());
     let projects = list(State(s)).await?.0;
     let total: u64 = projects
         .as_array()
@@ -117,7 +127,7 @@ pub async fn usage(State(s): State<AppState>) -> ResultJson {
         .filter_map(|p| p["bytes"].as_u64())
         .sum();
     Ok(Json(
-        json!({"totalBytes":total,"projects":projects,"models":models}),
+        json!({"totalBytes":total,"projects":projects,"models":models,"localModelBytes":local_bytes}),
     ))
 }
 

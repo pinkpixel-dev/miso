@@ -416,3 +416,70 @@ async fn polling_resumes_active_downloads_on_startup() {
     .await
     .unwrap()
 }
+
+#[tokio::test]
+async fn local_roformer_catalog_and_failure_do_not_require_a_backend() {
+    let f = Fixture::new();
+    let p = f.project().await;
+    let path = format!("projects/{p}/jobs");
+    let model = "rust-mel-roformer";
+    let tasks = f.api("GET", "tasks", Value::Null, 200).await;
+    let matching: Vec<_> = tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["packageIds"].as_array().unwrap().contains(&json!(model)))
+        .map(|v| &v["id"])
+        .collect();
+    assert_eq!(matching, vec!["stems.separate"]);
+    let catalog = f.api("GET", "catalog", Value::Null, 200).await;
+    assert_eq!(catalog["live"], "unavailable");
+    let package = &catalog["families"][0]["packages"][0];
+    assert_eq!(package["id"], model);
+    assert_eq!(package["installed"], false);
+    let body = |task: &str, source: &Value| json!({"taskId":task,"modelId":model,"inputs":[{"assetId":source["id"],"role":"source"}]});
+    let surround = f.upload(&p, wav(4, 44100, &[0; 400])).await;
+    f.api("POST", &path, body("stems.separate", &surround), 400)
+        .await;
+    let source = f.upload(&p, wav(1, 16000, &[0; 160])).await;
+    f.api("POST", &path, body("analyze.midi", &source), 400)
+        .await;
+    library::jobs::start(f.state.clone()).await.unwrap();
+    let weights = f
+        .dir
+        .path()
+        .join("models/mel-roformer-mlx/model.safetensors");
+    for expected in ["Install", "checksum"] {
+        if expected == "checksum" {
+            fs::create_dir_all(weights.parent().unwrap()).unwrap();
+            fs::write(&weights, b"invalid model").unwrap();
+            assert_eq!(
+                f.api("GET", "storage", Value::Null, 200).await["localModelBytes"],
+                13
+            );
+        }
+        let job = f
+            .api("POST", &path, body("stems.separate", &source), 201)
+            .await;
+        let result = done(&f, &p, &job["id"]).await;
+        assert_eq!(result["state"], "failed");
+        assert!(
+            result["error"].as_str().unwrap().contains(expected),
+            "{result}"
+        );
+        assert_eq!(result["attempts"], 0);
+        assert_eq!(result["outputAssetIds"], json!([]));
+    }
+    f.api(
+        "DELETE",
+        &format!("catalog/packages/{model}"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(!weights.exists());
+    assert_eq!(
+        f.api("GET", "storage", Value::Null, 200).await["localModelBytes"],
+        0
+    );
+}

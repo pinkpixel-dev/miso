@@ -376,7 +376,8 @@ export type ModelStorage =
 export interface StorageUsage {
   totalBytes: number;
   projects: Project[];
-  /** Weights live on the backend, not in Miso's data directory. */
+  /** Weights on the Rust service, separate from any remote packages. */
+  localModelBytes?: number;
   models: ModelStorage;
 }
 

@@ -7,7 +7,7 @@ on:
       - "src/server/db/migrations/**"
       - "src/server/library/fixtures/**"
       - "src/server/audiocpp/fixtures/**"
-      - "src/client/components/sound/Transcriptions.tsx"
+      - "src/client/**"
       - "src/server/tasks/**"
       - "src/server/catalog/**"
   pull_request:

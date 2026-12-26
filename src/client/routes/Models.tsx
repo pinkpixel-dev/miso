@@ -16,7 +16,7 @@ const ENABLE_MANAGEMENT_COMMAND = `docker run -d --name miso-audiocpp --runtime=
  *
  * It renders from vendored spec data, so it still tells you what each model is
  * when the backend is unreachable or was started without --ui-management. Only
- * the sizes, the installed state, and the buttons go away.
+ * the remote packages lose their sizes, install status and controls.
  */
 export function Models() {
   const { catalog, error, loading, reload, act, cleanPartials } = useCatalog();
@@ -77,6 +77,7 @@ export function Models() {
   }
 
   const unavailable = catalog.live === 'unavailable';
+  const local = catalog.families.some((family) => family.id === 'rust-mel-roformer');
   const managementOff = catalog.unavailableReason === 'management_disabled';
 
   return (
@@ -85,8 +86,9 @@ export function Models() {
         <div>
           <h1 className="font-display text-xl font-semibold tracking-tight">Models</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            The music models audio.cpp can run. Sizes and install state come from{' '}
+            Remote models use audio.cpp at{' '}
             <span className="font-mono text-xs">{catalog.backendUrl}</span>.
+            {local && ' The Rust model runs locally and can be managed independently.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -133,7 +135,7 @@ export function Models() {
 
       {managementOff ? (
         <Panel
-          title="Model management is switched off"
+          title="Remote model management is switched off"
           description="This server was started without --ui-management, so Miso cannot install or remove models on it. The descriptions below still apply."
         >
           <p className="mb-3 text-sm text-ink-muted">Restart the container with the management routes enabled:</p>
@@ -143,7 +145,7 @@ export function Models() {
 
       {unavailable && !managementOff ? (
         <p className="rounded-md border border-warn/40 px-4 py-3 text-sm text-warn">
-          Miso could not reach the server, so sizes and install state are missing. {catalog.unavailableMessage}
+          Remote model sizes and install status are unavailable. {catalog.unavailableMessage}
         </p>
       ) : null}
 
@@ -152,7 +154,7 @@ export function Models() {
           <ModelCard
             key={family.id}
             family={family}
-            disabled={unavailable}
+            disabled={unavailable && family.id !== 'rust-mel-roformer'}
             onInstall={(id) => void act(() => api.installPackage(id))}
             onStop={(id) => void act(() => api.stopInstall(id))}
             onRemove={(id) => void act(() => api.removePackage(id))}
@@ -184,7 +186,7 @@ export function Models() {
       />
 
       <p className="text-xs text-ink-faint">
-        Model descriptions come from audio.cpp at commit{' '}
+        Remote model descriptions come from audio.cpp at commit{' '}
         <span className="font-mono">{catalog.specVersion.slice(0, 12)}</span>.
       </p>
     </div>
