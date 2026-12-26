@@ -1,0 +1,205 @@
+{
+  "ace_step_turbo_q8_0": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/turbo",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "ace_step_turbo_bf16": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/turbo",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "ace_step_base_q8_0": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/base",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "ace_step_base_bf16": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/base",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "ace_step_xl_turbo_bf16": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/xl-turbo",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "ace_step_xl_sft_bf16": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/xl-sft",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "ace_step_xl_turbo_q8dit": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/xl-turbo-q8dit",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "ace_step_xl_sft_q8dit": {
+    "family": "ace_step",
+    "directory": "ACE-Step1.5-GGUF/xl-sft-q8dit",
+    "sessionOptions": {
+      "ace_step.mem_saver": "true"
+    }
+  },
+  "bs_roformer_q8_0": {
+    "family": "bs_roformer",
+    "directory": "BS-RoFormer-ep368-GGUF"
+  },
+  "heartmula_q8_0": {
+    "family": "heartmula",
+    "directory": "HeartMuLa-GGUF"
+  },
+  "heartmula_f16": {
+    "family": "heartmula",
+    "directory": "HeartMuLa-GGUF"
+  },
+  "htdemucs_q8_0": {
+    "family": "htdemucs",
+    "directory": "HTDemucs-GGUF"
+  },
+  "htdemucs_f16": {
+    "family": "htdemucs",
+    "directory": "HTDemucs-GGUF"
+  },
+  "mel_band_roformer_q8_0": {
+    "family": "mel_band_roformer",
+    "directory": "Mel-Band-RoFormer-GGUF"
+  },
+  "mel_band_roformer_f16": {
+    "family": "mel_band_roformer",
+    "directory": "Mel-Band-RoFormer-GGUF"
+  },
+  "mel_band_roformer_safetensors": {
+    "family": "mel_band_roformer",
+    "directory": "mel-roformer-mlx"
+  },
+  "minimax_music3_q4_0": {
+    "family": "minimax_music3",
+    "directory": "MiniMax-Music3-GGUF",
+    "sessionOptions": {
+      "minimax_music3.language_model_gguf": "language_model_q4_0.gguf",
+      "minimax_music3.rvq_depth_decoder_gguf": "rvq_depth_decoder_q8_0.gguf",
+      "minimax_music3.flow_transformer_gguf": "transformer_q4_0.gguf"
+    }
+  },
+  "minimax_music3_q8_0": {
+    "family": "minimax_music3",
+    "directory": "MiniMax-Music3-GGUF",
+    "sessionOptions": {
+      "minimax_music3.language_model_gguf": "language_model_q8_0.gguf",
+      "minimax_music3.rvq_depth_decoder_gguf": "rvq_depth_decoder_q8_0.gguf",
+      "minimax_music3.flow_transformer_gguf": "transformer_q8_0.gguf"
+    }
+  },
+  "minimax_music3_bf16": {
+    "family": "minimax_music3",
+    "directory": "MiniMax-Music3-GGUF",
+    "sessionOptions": {
+      "minimax_music3.language_model_gguf": "language_model_bf16.gguf",
+      "minimax_music3.rvq_depth_decoder_gguf": "rvq_depth_decoder_bf16.gguf",
+      "minimax_music3.flow_transformer_gguf": "transformer_bf16.gguf"
+    }
+  },
+  "muscriptor_small_f32": {
+    "family": "muscriptor",
+    "directory": "MuScriptor-Small-GGUF"
+  },
+  "rvc_f16": {
+    "family": "rvc",
+    "directory": "RVC-GGUF"
+  },
+  "stable_audio_3_medium_q8_0": {
+    "family": "stable_audio",
+    "directory": "Stable-Audio-3-Medium-GGUF"
+  },
+  "stable_audio_3_medium_f16": {
+    "family": "stable_audio",
+    "directory": "Stable-Audio-3-Medium-GGUF"
+  },
+  "stable_audio_3_small_music_q8_0": {
+    "family": "stable_audio",
+    "directory": "Stable-Audio-3-Small-Music-GGUF"
+  },
+  "stable_audio_3_small_music_f16": {
+    "family": "stable_audio",
+    "directory": "Stable-Audio-3-Small-Music-GGUF"
+  },
+  "stable_audio_3_small_sfx_q8_0": {
+    "family": "stable_audio",
+    "directory": "Stable-Audio-3-Small-SFX-GGUF"
+  },
+  "stable_audio_3_small_sfx_f16": {
+    "family": "stable_audio",
+    "directory": "Stable-Audio-3-Small-SFX-GGUF"
+  },
+  "stable_audio_3_medium_safetensors": {
+    "family": "stable_audio",
+    "directory": "stable-audio-3-medium"
+  },
+  "stable_audio_3_small_music_safetensors": {
+    "family": "stable_audio",
+    "directory": "stable-audio-3-small-music"
+  },
+  "stable_audio_3_small_sfx_safetensors": {
+    "family": "stable_audio",
+    "directory": "stable-audio-3-small-sfx"
+  },
+  "vevo2_q8_0": {
+    "family": "vevo2",
+    "directory": "Vevo2-GGUF"
+  },
+  "vevo2_f16": {
+    "family": "vevo2",
+    "directory": "Vevo2-GGUF"
+  },
+  "vevo2_orig": {
+    "family": "vevo2",
+    "directory": "Vevo2-GGUF"
+  },
+  "yue2_main_q8_0": {
+    "family": "yue2",
+    "directory": "Yue2-3B-GGUF",
+    "sessionOptions": {
+      "yue2.model_gguf": "yue2-3b-q8_0.gguf",
+      "yue2.vae_gguf": "yue2-vae-f16.gguf"
+    }
+  },
+  "yue2_main_bf16": {
+    "family": "yue2",
+    "directory": "Yue2-3B-GGUF",
+    "sessionOptions": {
+      "yue2.model_gguf": "yue2-3b-bf16.gguf",
+      "yue2.vae_gguf": "yue2-vae-f16.gguf"
+    }
+  },
+  "yue2_main_q4_0": {
+    "family": "yue2",
+    "directory": "Yue2-3B-GGUF",
+    "sessionOptions": {
+      "yue2.model_gguf": "yue2-3b-q4_0.gguf",
+      "yue2.vae_gguf": "yue2-vae-f16.gguf"
+    }
+  },
+  "yue2_vae_f16": {
+    "family": "yue2",
+    "directory": "Yue2-3B-GGUF"
+  },
+  "yue2_vae_f32": {
+    "family": "yue2",
+    "directory": "Yue2-3B-GGUF"
+  }
+}

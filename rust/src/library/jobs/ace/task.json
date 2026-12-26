@@ -1,0 +1,231 @@
+{
+  "id": "generate.acestep",
+  "guidedPrompt": true,
+  "label": "ACE-Step 1.5 Turbo · Rust",
+  "shortLabel": "ACE-Step Rust",
+  "summary": "Create a song with your lyrics and vocals or an instrumental locally in Rust.",
+  "families": [
+    "ace_step"
+  ],
+  "vocals": "both",
+  "packageIds": [
+    "rust-ace-step-turbo"
+  ],
+  "inputRoles": [],
+  "fields": [
+    {
+      "name": "prompt",
+      "label": "Prompt",
+      "kind": "text",
+      "required": true,
+      "help": "Describe the music: genre, mood, instruments, and the kind of vocal."
+    },
+    {
+      "name": "lyrics",
+      "label": "Lyrics",
+      "kind": "lyrics",
+      "required": false,
+      "help": "Leave this empty for an instrumental."
+    },
+    {
+      "name": "durationSeconds",
+      "label": "Length in seconds",
+      "kind": "number",
+      "required": false,
+      "min": 5,
+      "max": 300,
+      "step": 1,
+      "default": 180,
+      "help": "5–300 seconds. Try a short preview before generating a full-length song."
+    },
+    {
+      "name": "bpm",
+      "label": "Tempo in BPM",
+      "kind": "number",
+      "required": false,
+      "min": 40,
+      "max": 220,
+      "step": 1,
+      "help": "Leave this empty and the model picks a tempo to suit the prompt."
+    },
+    {
+      "name": "keyscale",
+      "label": "Key",
+      "kind": "text",
+      "required": false,
+      "help": "For example C major or A minor. Empty lets the model choose."
+    },
+    {
+      "name": "language",
+      "label": "Vocal language",
+      "kind": "text",
+      "default": "en",
+      "required": false,
+      "help": "Use a language code such as en, fr or es for your lyrics."
+    },
+    {
+      "name": "timesignature",
+      "label": "Time signature",
+      "kind": "choice",
+      "advanced": true,
+      "required": false,
+      "values": [
+        {
+          "value": "N/A",
+          "label": "Automatic"
+        },
+        {
+          "value": "2",
+          "label": "2/4"
+        },
+        {
+          "value": "3",
+          "label": "3/4"
+        },
+        {
+          "value": "4",
+          "label": "4/4"
+        },
+        {
+          "value": "6",
+          "label": "6/8"
+        }
+      ],
+      "default": "N/A",
+      "help": "Preferred meter for the song."
+    },
+    {
+      "name": "seed",
+      "label": "Seed",
+      "kind": "number",
+      "required": false,
+      "min": 0,
+      "max": 4294967295,
+      "step": 1,
+      "help": "Leave blank for a random seed saved with the take.",
+      "advanced": true
+    },
+    {
+      "name": "lyricFocus",
+      "label": "Lyric focus",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 1,
+      "max": 2,
+      "step": 0.05,
+      "default": 1,
+      "help": "Start at 1 to keep the original balance. Try 1.15 to emphasize the supplied lyrics. Higher values can change the arrangement."
+    },
+    {
+      "name": "lyricTiming",
+      "label": "Line timing",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 0,
+      "max": 2,
+      "step": 0.1,
+      "default": 0,
+      "help": "Try 1 to guide the singer through the lines in order. Use 0 for free phrasing. Write one sung line per line."
+    },
+    {
+      "name": "lyricGuide",
+      "label": "Lyric timing mode",
+      "kind": "choice",
+      "required": false,
+      "values": [
+        {
+          "value": "lines",
+          "label": "Free or line timing"
+        },
+        {
+          "value": "ordered",
+          "label": "Follow words in order"
+        }
+      ],
+      "default": "lines",
+      "help": "Follow each written word to reduce skipped words and accidental repeats. Replaces the advanced Line timing setting."
+    },
+    {
+      "name": "vocalStyle",
+      "label": "Lead vocal",
+      "kind": "choice",
+      "required": false,
+      "values": [
+        {
+          "value": "original",
+          "label": "Follow prompt"
+        },
+        {
+          "value": "clear",
+          "label": "Clear studio lead"
+        },
+        {
+          "value": "warm",
+          "label": "Warm and intimate"
+        }
+      ],
+      "default": "original",
+      "help": "Adds vocal direction to your prompt when lyrics are present."
+    },
+    {
+      "name": "vocalPresence",
+      "label": "Vocal presence (dB)",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 0,
+      "max": 3,
+      "step": 0.5,
+      "default": 0,
+      "help": "Gently lift the 2.6 kHz range in the center of the mix. Also affects centered instruments. Try 1 dB for a buried vocal."
+    },
+    {
+      "name": "lyricCheck",
+      "label": "English lyric check",
+      "kind": "choice",
+      "required": false,
+      "default": "off",
+      "values": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "report",
+          "label": "Check once"
+        },
+        {
+          "value": "compare",
+          "label": "Compare takes"
+        },
+        {
+          "value": "quick",
+          "label": "Quick repair"
+        },
+        {
+          "value": "repair",
+          "label": "Auto-repaint errors"
+        },
+        {
+          "value": "verse",
+          "label": "Recover verse lines"
+        }
+      ],
+      "help": "Requires local Whisper base.en. Quick repair can reduce extra vocals in stereo and restore matching chorus lines without generating new audio. Auto-repaint also tries new vocals. Recover verse lines can generate a short replacement for a fully skipped non-chorus line. The voice and backing may change. Compare takes can double generation time."
+    },
+    {
+      "name": "deEss",
+      "label": "De-essing (dB)",
+      "kind": "number",
+      "advanced": true,
+      "required": false,
+      "min": 0,
+      "max": 6,
+      "step": 0.5,
+      "default": 0,
+      "help": "Reduce harsh S sounds in the center of the mix. Try 2 dB. Strong settings can also soften centered cymbals."
+    }
+  ]
+}

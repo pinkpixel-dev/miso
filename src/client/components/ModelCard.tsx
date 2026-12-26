@@ -62,6 +62,7 @@ function PackageRow({
           <span className="text-sm text-ink">{pkg.label}</span>
           <span className="font-mono text-xs text-ink-faint">{pkg.precision}</span>
           {pkg.recommended ? <Pill tone="neutral">recommended</Pill> : null}
+          {pkg.partial ? <Pill tone="neutral">Incomplete · remove to reinstall</Pill> : null}
           {pkg.installed ? <Pill tone="good">installed</Pill> : null}
         </div>
         <p className="mt-1 text-sm text-ink-muted">
@@ -90,7 +91,7 @@ function PackageRow({
           <Button variant="secondary" onClick={onStop} disabled={disabled}>
             Stop
           </Button>
-        ) : pkg.installed ? (
+        ) : pkg.installed || pkg.partial ? (
           <Button variant="ghost" onClick={onRemove} disabled={disabled}>
             Remove
           </Button>
@@ -134,6 +135,18 @@ export function ModelCard({
       <header>
         <h3 className="text-base text-ink">{family.displayName}</h3>
         <p className="mt-1 text-sm text-ink-muted">{family.summary}</p>
+        {(family.id === 'rust-musicgen-small' || family.id === 'rust-ace-step-turbo') && (
+          <a href={family.id === 'rust-ace-step-turbo' ? 'https://huggingface.co/ACE-Music/Ace-Step1.5' : 'https://huggingface.co/facebook/musicgen-small'} target="_blank" rel="noreferrer"
+            className="text-xs text-accent underline underline-offset-4">
+            Model card and license
+          </a>
+        )}
+        {family.id === 'rust-whisper-base-en' && (
+          <a href="https://huggingface.co/openai/whisper-base.en" target="_blank" rel="noreferrer"
+            className="text-xs text-accent underline underline-offset-4">
+            Model card and license
+          </a>
+        )}
         {family.tasks.length > 0 ? (
           <p className="mt-2 font-mono text-xs text-ink-faint">{family.tasks.join(' · ')}</p>
         ) : null}

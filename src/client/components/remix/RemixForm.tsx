@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Asset, Catalog, Job, StudioTask } from '../../../shared/types.ts';
+import type { Asset, Catalog, Job, StudioTask, TaskField } from '../../../shared/types.ts';
 import { buildLabel, installedPackages } from '../../lib/models.ts';
 import type { Region } from '../../lib/region.ts';
 import { REGION_FIELDS } from '../../lib/remixTasks.ts';
@@ -33,9 +33,9 @@ import { Button } from '../ui.tsx';
 
 type Values = Record<string, string>;
 
-function initialValues(task: StudioTask): Values {
+function initialValues(fields: TaskField[]): Values {
   const values: Values = {};
-  for (const field of task.fields) {
+  for (const field of fields) {
     if (REGION_FIELDS.has(field.name)) continue;
     values[field.name] = field.default === undefined ? '' : String(field.default);
   }
@@ -83,7 +83,7 @@ export function RemixForm({
 }) {
   const packages = useMemo(() => installedPackages(catalog, task), [catalog, task]);
   const [modelId, setModelId] = useState<string | undefined>();
-  const [values, setValues] = useState<Values>(() => initialValues(task));
+  const [edits, setEdits] = useState<Values>({});
   /**
    * The track chosen for each role past the source, by role name.
    *
@@ -97,30 +97,53 @@ export function RemixForm({
 
   const chosen = packages.find((pkg) => pkg.id === modelId) ?? packages[0];
 
-  const plainFields = task.fields.filter(
+  const local = chosen?.id === 'rust-mel-roformer';
+  const ace = chosen?.id === 'rust-ace-step-turbo';
+  const fields = (chosen && task.modelFields?.[chosen.id]) ?? task.fields;
+  const repair = task.id === 'remix.repair';
+  const checkerMissing = repair && !catalog?.families.some((family) =>
+    family.packages.some((pkg) => pkg.id === 'rust-whisper-base-en' && pkg.installed));
+  const original = repair ? jobs.find((job) => job.outputAssetIds.includes(asset.id)) : undefined;
+  const values = initialValues(fields);
+  // A manual repaint only records the replacement phrase. Never suggest it
+  // as the lyric sheet for the whole recording.
+  if (original && original.taskId !== 'remix.repaint') {
+    for (const field of fields) {
+      const v = original.params[field.name];
+      if (typeof v === 'string' || typeof v === 'number') values[field.name] = String(v);
+    }
+  }
+  Object.assign(values, edits);
+  const invalidWave = asset.format !== 'wav' || (asset.channels ?? 1) > 2;
+  const unsupported = (local && invalidWave) || (ace && (
+    invalidWave || !asset.durationSeconds || asset.durationSeconds < 1 || asset.durationSeconds > 300
+  ));
+  const plainFields = fields.filter(
     (field) => !field.advanced && !REGION_FIELDS.has(field.name),
   );
-  const advancedFields = task.fields.filter(
+  const advancedFields = fields.filter(
     (field) => field.advanced && !REGION_FIELDS.has(field.name),
   );
 
-  const missingField = task.fields.some((field) => {
+  const missingField = fields.some((field) => {
     if (!field.required || REGION_FIELDS.has(field.name)) return false;
     return (values[field.name] ?? '').trim() === '';
   });
-  const missing = missingField || missingRequiredRole(task, roleAssets);
+  const missingChorus = repair && values.repairScope === 'final' &&
+    !/^\s*\[(?:(?:last |final )?chorus|chorus (?:final|\d+))\]\s*$/im.test(values.lyrics ?? '');
+  const missing = missingChorus || checkerMissing || missingField || missingRequiredRole(task, roleAssets);
 
   const setValue = (name: string, value: string) => {
-    setValues({ ...values, [name]: value });
+    setEdits({ ...edits, [name]: value });
     setQueued(false);
   };
 
   async function submit() {
-    if (!chosen) return;
+    if (!chosen || unsupported || missing) return;
     setSubmitting(true);
 
     const params: Record<string, string | number> = {};
-    for (const field of task.fields) {
+    for (const field of fields) {
       // The region comes from the editor rather than a box, but it travels as
       // an ordinary parameter. That is what makes a take able to say it came
       // from repainting seconds 32 to 48, with no new storage anywhere.
@@ -177,6 +200,32 @@ export function RemixForm({
         </select>
       </label>
 
+      {ace && (
+        <p className="text-sm text-ink-muted">
+          {unsupported
+            ? 'Choose a mono or stereo WAV between 1 and 300 seconds.'
+            : repair
+              ? 'Check the full English lyric sheet before submitting. Repainting changes the whole mix within each edit. The original stays in the project.'
+            : task.id === 'remix.repaint'
+              ? 'Rust regenerates the selection and fades inside its edges. Strength zero keeps the original audio.'
+              : 'Rust follows the source arrangement. Enter the words you want sung or leave lyrics empty for an instrumental.'}
+        </p>
+      )}
+      {missingChorus && (
+        <p role="status" className="text-sm text-warn">Mark the last chorus with [Chorus] or [Final Chorus].</p>
+      )}
+      {checkerMissing && (
+        <p role="status" className="text-sm text-warn">
+          Install Whisper base.en in <Link className="underline" to="/models">Models</Link> to check and repair lyrics.
+        </p>
+      )}
+      {local && (
+        <p className="text-sm text-ink-muted">
+          {unsupported
+            ? 'Choose a mono or stereo WAV to separate stems locally.'
+            : 'Rust will split this WAV locally into vocals and instrumental at 44.1 kHz.'}
+        </p>
+      )}
       <p className="-mt-3 text-xs text-ink-faint">
         {describeEstimate(chosen ? estimateSeconds(jobs, task.id, chosen.id) : undefined)}
       </p>
@@ -188,7 +237,8 @@ export function RemixForm({
       */}
       <InputRoleFields
         task={task}
-        assets={assets}
+        assets={repair ? assets.filter((a) => a.format === 'wav' && (a.channels ?? 1) <= 2 &&
+          (a.durationSeconds ?? 0) >= 1 && (a.durationSeconds ?? 0) <= 300) : assets}
         exclude={asset.id}
         values={roleAssets}
         onChange={(role, assetId) => {
@@ -256,7 +306,7 @@ export function RemixForm({
         variant="primary"
         onClick={() => void submit()}
         busy={submitting}
-        disabled={missing || !chosen}
+        disabled={missing || !chosen || unsupported}
         className="min-h-11 w-full"
       >
         {submitting ? 'Queueing' : task.label}
