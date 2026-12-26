@@ -75,8 +75,8 @@ pub(in crate::library) fn repair_spec() -> Value {
     });
     fields.insert(2,json!({
         "name":"repairScope","label":"Repair scope","kind":"choice","required":false,"default":"whole",
-        "values":[{"value":"whole","label":"Whole song"},{"value":"final","label":"Final chorus only"},{"value":"repeats","label":"Extra repeats only"}],
-        "help":"Use [Chorus] or [Final Chorus] for the last chorus. An identical earlier chorus with a clean transcript may be reused with crossfades."
+        "values":[{"value":"whole","label":"Whole song"},{"value":"final","label":"Final chorus only"},{"value":"repeats","label":"Extra repeats only"},{"value":"missing","label":"Missing words only"},{"value":"quick","label":"Quick repair"}],
+        "help":"Quick repair skips generation. Other modes can repaint up to three sections. Use [Chorus] or [Final Chorus] for the last chorus. Earlier matching lines may be reused."
     }));
     for f in fields {
         if f["name"] == "prompt" {

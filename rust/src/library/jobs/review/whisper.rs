@@ -234,11 +234,10 @@ impl Reader {
         previous: &Reading,
         edit: std::ops::Range<usize>,
     ) -> Result<Reading> {
-        let mono = audio::mono(pcm);
         let mut parts = previous.parts.clone();
         for (range, text) in &mut parts {
             if range.start * 3 < edit.end + 24 && range.end * 3 + 24 > edit.start {
-                *text = self.detect(&mono[range.clone()], None)?;
+                *text = self.detect(&audio::mono_window(pcm, range.clone()), None)?;
             }
         }
         Ok(Reading {

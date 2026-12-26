@@ -201,11 +201,15 @@
           "label": "Compare takes"
         },
         {
+          "value": "quick",
+          "label": "Quick repair"
+        },
+        {
           "value": "repair",
           "label": "Auto-repaint errors"
         }
       ],
-      "help": "Requires local Whisper base.en. Compare takes can double generation time. Auto-repaint tries up to three sections, starting with the final chorus, and keeps only repairs that score better. An earlier matching chorus may be reused."
+      "help": "Requires local Whisper base.en. Quick repair can reduce extra vocals in stereo and restore matching chorus lines without generating new audio. Auto-repaint also tries new vocals. Compare takes can double generation time."
     },
     {
       "name": "deEss",

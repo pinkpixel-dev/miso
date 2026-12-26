@@ -83,3 +83,27 @@ it('labels backing-only repairs separately from re-sung lines', () => {
   expect(html).toContain('Extra repeats only');
   expect(html).toContain('Repainted the extra copy with backing only');
 });
+
+it('identifies fast repairs, the exact restored line and per-edit time', () => {
+  const html = renderToStaticMarkup(<LyricReport lyrics="Song" review={{
+    ...report, quick: true, before: report.takes[0]!.score,
+    repairs: [
+      { start: 15, end: 18, firstLine: 5, lastLine: 5, finalChorus: false, before: 25, after: 18,
+        status: 'accepted', method: 'center', elapsedMs: 2320 },
+      { start: 98, end: 102, firstLine: 35, lastLine: 35, finalChorus: false, before: 18, after: 6,
+        status: 'accepted', method: 'reuse', lineFrom: 45.36 },
+    ],
+  }} />);
+  expect(html).toContain('Quick repair');
+  expect(html).toContain('Reduced the extra vocal in the stereo mix · 2.3 s processing');
+  expect(html).toContain('Line 35 · 98.00–102.00 s · Restored a matching line from 45.36 s');
+  expect(html).not.toContain('Repaint saved');
+});
+
+it('reports missing-word scope even when no safe edit was found', () => {
+  const html = renderToStaticMarkup(<LyricReport lyrics="Song" review={{
+    ...report, missingOnly: true, before: report.takes[0]!.score, repairs: [],
+  }} />);
+  expect(html).toContain('Missing words only');
+  expect(html).toContain('No reliable missing-word edit found');
+});

@@ -30,6 +30,14 @@ pub(super) fn mono(pcm: &[f32]) -> Vec<f32> {
         .collect()
 }
 
+// Keep the original 3:1 sampling phase and the FIR halo at each edge.
+pub(super) fn mono_window(pcm: &[f32], range: std::ops::Range<usize>) -> Vec<f32> {
+    let start = range.start.saturating_sub(8);
+    let end = ((range.end + 8) * 3).min(pcm.len() / 2);
+    let window = mono(&pcm[start * 6..end * 2]);
+    window[range.start - start..range.end - start].to_vec()
+}
+
 fn filters() -> Vec<Vec<(usize, f32)>> {
     // Slaney scale, unit area triangles from DC to 8 kHz.
     let step = 6.4_f64.ln() / 27.;
@@ -126,6 +134,15 @@ pub(super) fn windows(mut samples: &[f32]) -> Vec<&[f32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn partial_resampling_matches_whole_song_even_at_edges() {
+        let pcm: Vec<_> = (0..2002).map(|i| (i as f32 * 0.07).sin()).collect();
+        let full = mono(&pcm);
+        for r in [0..35, 67..187, 212..334, 333..334] {
+            assert_eq!(mono_window(&pcm, r.clone()), full[r]);
+        }
+    }
+
     #[test]
     fn quiet_boundaries_preserve_every_sample_including_short_tails() {
         let mut samples = vec![1.; WINDOW * 2 + 1234];

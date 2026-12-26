@@ -259,24 +259,52 @@ fn transfer(t: &Tensor, dst: &Device) -> candle_core::Result<Tensor> {
     t.to_device(&Device::Cpu)?.to_device(dst)
 }
 
-pub(super) fn render(
-    dir: &FsPath,
-    p: &Value,
-    source: Option<remix::Source>,
-    progress: &AtomicU8,
-) -> Result<Vec<f32>, Error> {
-    let devices = local::ace_devices()
-        .map_err(|e| failed(&format!("Local ACE-Step device initialization failed: {e}")))?;
-    render_on(dir, p, source, progress, &devices)
+// Hold verified checkpoint files for one job, including alternate takes
+// and automatic edits. Each pass still gets a fresh bounded device cache.
+pub(in crate::library::jobs) struct Session<'a> {
+    dir: &'a FsPath,
+    files: Option<[Weights; 3]>,
+}
+
+impl<'a> Session<'a> {
+    pub(in crate::library::jobs) fn new(dir: &'a FsPath) -> Self {
+        Self { dir, files: None }
+    }
+
+    fn weights(&mut self) -> candle_core::Result<&[Weights; 3]> {
+        if self.files.is_none() {
+            let open = |i: usize| Weights::open(self.dir, &PACKAGE.files[i], &Device::Cpu);
+            self.files = Some([open(2)?, open(3)?, open(4)?]);
+        }
+        Ok(self.files.as_ref().expect("verified ACE-Step files"))
+    }
+    pub(in crate::library::jobs) fn generate(
+        &mut self,
+        p: &Value,
+        progress: &AtomicU8,
+    ) -> Result<Vec<f32>, Error> {
+        self.render(p, None, progress)
+    }
+    fn render(
+        &mut self,
+        p: &Value,
+        source: Option<remix::Source>,
+        progress: &AtomicU8,
+    ) -> Result<Vec<f32>, Error> {
+        let devices = local::ace_devices()
+            .map_err(|e| failed(&format!("Local ACE-Step device initialization failed: {e}")))?;
+        render_on(self, p, source, progress, &devices)
+    }
 }
 
 fn render_on(
-    dir: &FsPath,
+    session: &mut Session<'_>,
     p: &Value,
     source: Option<remix::Source>,
     progress: &AtomicU8,
     devices: &[Device],
 ) -> Result<Vec<f32>, Error> {
+    let dir = session.dir;
     let files = PACKAGE.files;
     let tokenizer = tokenizers::Tokenizer::from_bytes(files[0].read(&dir.join(files[0].name))?)
         .map_err(|_| failed("Cannot load the ACE-Step tokenizer"))?;
@@ -316,6 +344,9 @@ fn render_on(
         Some(s) => s.frames(),
         None => p["durationSeconds"].as_u64().ok_or_else(missing)? as usize * 25,
     };
+    let decoded = source
+        .as_ref()
+        .map_or(0..frames, remix::Source::decode_span);
     let span = source.as_ref().map_or(0..frames, remix::Source::vocal_span);
     let timing = if field(p, "lyricGuide", "lines") == "ordered" {
         ordered::plan(sung, offset, words.get_offsets(), span, 1.)
@@ -333,10 +364,11 @@ fn render_on(
         let dev = devices[0].clone();
         let budget = cache_bytes(&dev)?;
         let silence = silence(raw, &dev)?;
-        let qwen = Weights::open(dir, &files[2], &dev)?;
-        let mut w = Weights::open(dir, &files[3], &dev)?;
+        let handles = session.weights()?;
+        let qwen = handles[0].on(&dev);
+        let mut w = handles[1].on(&dev);
         w.configure_precision()?;
-        let decoder = Weights::open(dir, &files[4], &dev)?;
+        let decoder = handles[2].on(&dev);
         progress.store(3, Ordering::Relaxed);
         let cond = dit::condition(&qwen, &w, caption.get_ids(), words.get_ids(), &silence)?;
         let context = match &source {
@@ -355,7 +387,12 @@ fn render_on(
         let x = dit::sample(&w, shards, context, seed, progress)?;
         drop(w);
         drop(cond);
-        vae::decode_on(&decoder, &x, progress, devices)
+        vae::decode_on(
+            &decoder,
+            &x.narrow(0, decoded.start, decoded.len())?,
+            progress,
+            devices,
+        )
     };
     let mut audio = infer().map_err(|e| {
         tracing::error!("ACE-Step: {e}");
@@ -365,7 +402,7 @@ fn render_on(
         presence::apply(&mut audio, p["vocalPresence"].as_f64().unwrap_or(0.));
         presence::de_ess(&mut audio, p["deEss"].as_f64().unwrap_or(0.));
     }
-    if audio.len() != frames * 1920 * 2 || audio.iter().any(|x| !x.is_finite()) {
+    if audio.len() != decoded.len() * 1920 * 2 || audio.iter().any(|x| !x.is_finite()) {
         return Err(failed("Invalid ACE-Step waveform"));
     }
     Ok(match source {
@@ -442,7 +479,9 @@ mod tests {
             }))
             .unwrap();
         let start = std::time::Instant::now();
-        let pcm = render(FsPath::new(&dir), &params, None, &AtomicU8::new(0)).unwrap();
+        let pcm = Session::new(FsPath::new(&dir))
+            .generate(&params, &AtomicU8::new(0))
+            .unwrap();
         let elapsed = start.elapsed().as_secs_f64();
         eprintln!(
             "ACE-Step rendered {seconds} s in {elapsed:.2} s ({:.2}x real time)",
@@ -473,7 +512,14 @@ mod tests {
         // workers on CPU even when NVIDIA devices are not attached.
         let run = |devices: &[Device]| {
             let progress = AtomicU8::new(0);
-            let pcm = render_on(FsPath::new(&dir), &params, None, &progress, devices).unwrap();
+            let pcm = render_on(
+                &mut Session::new(FsPath::new(&dir)),
+                &params,
+                None,
+                &progress,
+                devices,
+            )
+            .unwrap();
             assert_eq!(progress.load(Ordering::Relaxed), 99);
             assert_eq!(pcm.len(), 5 * 96000);
             pcm

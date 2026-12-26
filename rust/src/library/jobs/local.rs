@@ -429,7 +429,7 @@ pub(super) fn generate(
         }
         ace::ID if task == ace::REPAIR => {
             let source = ace::source_pcm(db, root, job)?;
-            let (audio, review) = review::repair_song(dir, params, queue, source, true)?;
+            let (audio, review) = review::repair_song(dir, params, queue, source, None)?;
             report = Some(review);
             (audio, 2, 48000)
         }
@@ -450,8 +450,8 @@ pub(super) fn generate(
     };
     let mut w =
         hound::WavWriter::new(std::io::BufWriter::new(temp.as_file()), spec).map_err(internal)?;
-    let repaint =
-        matches!(task.as_str(), ace::REPAINT | ace::REPAIR) || params["lyricCheck"] == "repair";
+    let repaint = matches!(task.as_str(), ace::REPAINT | ace::REPAIR)
+        || matches!(params["lyricCheck"].as_str(), Some("repair" | "quick"));
     let peak = if repaint {
         1.
     } else {
